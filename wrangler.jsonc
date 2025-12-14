@@ -5,7 +5,16 @@
   "pages_build_output_dir": "./dist",
   "compatibility_flags": ["nodejs_compat"],
 
-  // KV缓存存储（用于Tushare数据缓存和分析结果临时存储）
+  // D1 数据库（股票数据、用户数据、分析报告持久化）
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "genspark-financial-db",
+      "database_id": "placeholder-db-id"
+    }
+  ],
+
+  // KV 缓存存储（Tushare 数据缓存和分析结果临时存储）
   "kv_namespaces": [
     {
       "binding": "CACHE",
@@ -13,20 +22,11 @@
     }
   ]
 
-  // D1数据库（用于用户数据和报告持久化 - 后续添加）
-  // "d1_databases": [
-  //   {
-  //     "binding": "DB",
-  //     "database_name": "financial-analysis-db",
-  //     "database_id": "placeholder-db-id"
-  //   }
-  // ]
-
-  // R2存储（用于漫画图片等文件 - 后续添加）
+  // R2 存储（用于漫画图片等文件 - 后续添加）
   // "r2_buckets": [
   //   {
   //     "binding": "STORAGE",
-  //     "bucket_name": "financial-analysis-storage"
+  //     "bucket_name": "genspark-financial-storage"
   //   }
   // ]
 }

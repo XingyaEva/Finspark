@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { createVectorEngineService } from '../services/vectorengine';
 import { createTushareService } from '../services/tushare';
+import { createStockDBService } from '../services/stockdb';
 import { createOrchestrator } from '../agents/orchestrator';
 import type { Bindings, StartAnalysisRequest, AnalysisProgress } from '../types';
 
@@ -12,37 +13,121 @@ const api = new Hono<{ Bindings: Bindings }>();
 api.use('/*', cors());
 
 // ============ 健康检查 ============
-api.get('/health', (c) => {
-  return c.json({ status: 'ok', timestamp: new Date().toISOString() });
+api.get('/health', async (c) => {
+  // 检查数据库状态
+  let dbStatus = 'unknown';
+  let stockCount = 0;
+  
+  try {
+    if (c.env.DB) {
+      const stockDB = createStockDBService({ db: c.env.DB });
+      const stats = await stockDB.getStats();
+      stockCount = stats.total;
+      dbStatus = stats.total > 0 ? 'ready' : 'empty';
+    } else {
+      dbStatus = 'not_configured';
+    }
+  } catch (error) {
+    dbStatus = 'error';
+  }
+
+  return c.json({ 
+    status: 'ok', 
+    timestamp: new Date().toISOString(),
+    database: dbStatus,
+    stockCount,
+  });
+});
+
+// ============ 数据库初始化状态 ============
+api.get('/db/status', async (c) => {
+  try {
+    if (!c.env.DB) {
+      return c.json({ 
+        success: false, 
+        error: 'D1 数据库未配置',
+        hint: '请在 wrangler.jsonc 中配置 d1_databases 绑定'
+      }, 503);
+    }
+
+    const stockDB = createStockDBService({ db: c.env.DB });
+    const stats = await stockDB.getStats();
+    const isReady = stats.total > 0;
+
+    return c.json({
+      success: true,
+      initialized: isReady,
+      stats,
+      message: isReady ? '数据库已就绪' : '数据库为空，需要初始化'
+    });
+  } catch (error) {
+    console.error('DB status error:', error);
+    return c.json({ success: false, error: '检查数据库状态失败' }, 500);
+  }
 });
 
 // ============ 股票搜索接口 ============
 api.get('/stock/search', async (c) => {
   const keyword = c.req.query('q');
   
-  if (!keyword || keyword.length < 2) {
-    return c.json({ success: false, error: '搜索关键词至少2个字符' }, 400);
+  if (!keyword || keyword.length < 1) {
+    return c.json({ success: false, error: '请输入搜索关键词' }, 400);
   }
 
   try {
-    const tushare = createTushareService({
+    // 创建 Tushare 服务（用于降级）
+    const tushare = c.env.TUSHARE_TOKEN ? createTushareService({
       token: c.env.TUSHARE_TOKEN,
       cache: c.env.CACHE,
-    });
+    }) : undefined;
 
-    const results = await tushare.searchStock(keyword);
-    
-    return c.json({
-      success: true,
-      results: results.map(stock => ({
-        code: stock.ts_code,
-        name: stock.name,
-        industry: stock.industry,
-      })),
-    });
+    // 检查是否有 D1 数据库
+    if (c.env.DB) {
+      // 使用 D1 + Tushare 降级策略
+      const stockDB = createStockDBService({
+        db: c.env.DB,
+        tushare,
+        cache: c.env.CACHE,
+      });
+
+      const results = await stockDB.searchStocks(keyword, 20);
+      
+      return c.json({
+        success: true,
+        results: results.map(stock => ({
+          code: stock.code,
+          name: stock.name,
+          industry: stock.industry,
+          source: stock.source,
+        })),
+        source: 'hybrid',
+      });
+    } else {
+      // 无 D1，直接使用 Tushare（降级模式）
+      if (!tushare) {
+        return c.json({ 
+          success: false, 
+          error: '数据服务未配置',
+          results: []
+        }, 503);
+      }
+
+      const results = await tushare.searchStock(keyword);
+      
+      return c.json({
+        success: true,
+        results: results.slice(0, 20).map(stock => ({
+          code: stock.ts_code,
+          name: stock.name,
+          industry: stock.industry,
+          source: 'tushare',
+        })),
+        source: 'tushare',
+      });
+    }
   } catch (error) {
     console.error('Stock search error:', error);
-    return c.json({ success: false, error: '搜索失败' }, 500);
+    return c.json({ success: false, error: '搜索失败，请稍后重试', results: [] }, 500);
   }
 });
 
@@ -56,13 +141,21 @@ api.get('/stock/basic/:code', async (c) => {
       cache: c.env.CACHE,
     });
 
+    // 如果有 D1，先从本地获取
+    let localStock = null;
+    if (c.env.DB) {
+      const stockDB = createStockDBService({ db: c.env.DB });
+      localStock = await stockDB.getStockByCode(code);
+    }
+
+    // 从 Tushare 获取详细信息
     const [basic, company, dailyBasic] = await Promise.all([
       tushare.getStockBasic(code),
       tushare.getCompanyInfo(code),
       tushare.getDailyBasic(code),
     ]);
 
-    if (!basic) {
+    if (!basic && !localStock) {
       return c.json({ success: false, error: '股票不存在' }, 404);
     }
 
@@ -71,11 +164,11 @@ api.get('/stock/basic/:code', async (c) => {
     return c.json({
       success: true,
       data: {
-        code: basic.ts_code,
-        name: basic.name,
-        industry: basic.industry,
-        market: basic.market,
-        listDate: basic.list_date,
+        code: basic?.ts_code || localStock?.ts_code,
+        name: basic?.name || localStock?.name,
+        industry: basic?.industry || localStock?.industry,
+        market: basic?.market || localStock?.market,
+        listDate: basic?.list_date || localStock?.list_date,
         company: company ? {
           chairman: company.chairman,
           employees: company.employees,
@@ -182,12 +275,22 @@ api.post('/analyze/start', async (c) => {
     // 获取公司名称
     let companyName = body.companyName;
     if (!companyName) {
-      const stockInfo = await tushare.getStockBasic(body.companyCode);
-      companyName = stockInfo?.name || body.companyCode;
+      // 优先从本地数据库获取
+      if (c.env.DB) {
+        const stockDB = createStockDBService({ db: c.env.DB });
+        const localStock = await stockDB.getStockByCode(body.companyCode);
+        companyName = localStock?.name;
+      }
+      
+      // 本地没有则从 Tushare 获取
+      if (!companyName) {
+        const stockInfo = await tushare.getStockBasic(body.companyCode);
+        companyName = stockInfo?.name || body.companyCode;
+      }
     }
 
-    // 创建分析记录（如果有数据库）
-    const reportId = Date.now(); // 简化版本，使用时间戳作为ID
+    // 创建分析记录
+    const reportId = Date.now();
 
     // 创建编排器并开始分析
     const orchestrator = createOrchestrator({
@@ -210,7 +313,7 @@ api.post('/analyze/start', async (c) => {
       await c.env.CACHE.put(
         `analysis:${reportId}`,
         JSON.stringify({ ...result, status: 'completed' }),
-        { expirationTtl: 3600 } // 1小时过期
+        { expirationTtl: 3600 }
       );
     }).catch(async (error) => {
       await c.env.CACHE.put(
@@ -235,7 +338,7 @@ api.post('/analyze/start', async (c) => {
     return c.json({
       success: true,
       reportId,
-      estimatedTime: 60, // 预计60秒
+      estimatedTime: 60,
       message: '分析已开始',
     });
   } catch (error) {
@@ -293,13 +396,11 @@ api.get('/analyze/result/:id', async (c) => {
 api.get('/analyze/stream/:id', async (c) => {
   const reportId = c.req.param('id');
 
-  // 创建SSE响应
   const stream = new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
       let lastStatus = '';
 
-      // 轮询检查状态
       const checkStatus = async () => {
         try {
           const cached = await c.env.CACHE.get(`analysis:${reportId}`, 'json');
@@ -322,7 +423,6 @@ api.get('/analyze/stream/:id', async (c) => {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', ...report })}\n\n`));
             controller.close();
           } else {
-            // 继续轮询
             setTimeout(checkStatus, 2000);
           }
         } catch (error) {
@@ -346,8 +446,28 @@ api.get('/analyze/stream/:id', async (c) => {
 
 // ============ 热门股票推荐 ============
 api.get('/stock/hot', async (c) => {
-  // 返回预设的热门股票列表
-  const hotStocks = [
+  // 优先从 D1 数据库获取
+  if (c.env.DB) {
+    try {
+      const stockDB = createStockDBService({ db: c.env.DB });
+      const hotStocks = await stockDB.getHotStocks(8);
+      
+      return c.json({
+        success: true,
+        data: hotStocks.map(stock => ({
+          code: stock.code,
+          name: stock.name,
+          industry: stock.industry,
+        })),
+        source: 'database',
+      });
+    } catch (error) {
+      console.error('Get hot stocks from DB error:', error);
+    }
+  }
+
+  // 降级：返回预设的热门股票列表
+  const defaultHotStocks = [
     { code: '600519.SH', name: '贵州茅台', industry: '白酒' },
     { code: '000858.SZ', name: '五粮液', industry: '白酒' },
     { code: '601318.SH', name: '中国平安', industry: '保险' },
@@ -358,7 +478,7 @@ api.get('/stock/hot', async (c) => {
     { code: '603259.SH', name: '药明康德', industry: '医药' },
   ];
 
-  return c.json({ success: true, data: hotStocks });
+  return c.json({ success: true, data: defaultHotStocks, source: 'fallback' });
 });
 
 export default api;
