@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "genspark-financial-analysis",
+  "compatibility_date": "2024-12-01",
+  "pages_build_output_dir": "./dist",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // KV缓存存储（用于Tushare数据缓存和分析结果临时存储）
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "placeholder-kv-id"
+    }
+  ]
+
+  // D1数据库（用于用户数据和报告持久化 - 后续添加）
+  // "d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "financial-analysis-db",
+  //     "database_id": "placeholder-db-id"
+  //   }
+  // ]
+
+  // R2存储（用于漫画图片等文件 - 后续添加）
+  // "r2_buckets": [
+  //   {
+  //     "binding": "STORAGE",
+  //     "bucket_name": "financial-analysis-storage"
+  //   }
+  // ]
+}

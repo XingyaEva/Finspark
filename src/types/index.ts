@@ -1,0 +1,370 @@
+// ============ 用户相关类型 ============
+export interface User {
+  id: number;
+  email: string;
+  name?: string;
+  avatarUrl?: string;
+  subscriptionTier: 'free' | 'pro' | 'enterprise';
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AuthPayload {
+  userId: number;
+  email: string;
+  tier: string;
+  exp: number;
+}
+
+// ============ 财务数据类型 ============
+export interface FinancialStatement {
+  tsCode: string;
+  companyName: string;
+  period: string;
+  reportType: 'Q1' | 'Q2' | 'Q3' | 'annual';
+}
+
+// 利润表数据
+export interface IncomeStatement extends FinancialStatement {
+  revenue: number;
+  revenueGrowth: number;
+  grossProfit: number;
+  grossMargin: number;
+  operatingProfit: number;
+  operatingMargin: number;
+  netProfit: number;
+  netMargin: number;
+  eps: number;
+  costOfRevenue: number;
+  sellingExpense: number;
+  adminExpense: number;
+  rdExpense: number;
+  financeExpense: number;
+}
+
+// 资产负债表数据
+export interface BalanceSheet extends FinancialStatement {
+  totalAssets: number;
+  totalLiabilities: number;
+  shareholderEquity: number;
+  cash: number;
+  accountsReceivable: number;
+  inventory: number;
+  fixedAssets: number;
+  shortTermDebt: number;
+  longTermDebt: number;
+  accountsPayable: number;
+  debtToAssetRatio: number;
+  currentRatio: number;
+  quickRatio: number;
+}
+
+// 现金流量表数据
+export interface CashFlowStatement extends FinancialStatement {
+  operatingCashFlow: number;
+  netProfitToOCF: number;
+  investingCashFlow: number;
+  capex: number;
+  financingCashFlow: number;
+  dividendPaid: number;
+  freeCashFlow: number;
+}
+
+// ============ Agent 分析结果类型 ============
+export interface AgentResult {
+  agentName: string;
+  status: 'success' | 'error';
+  executionTime: number;
+  timestamp: Date;
+}
+
+// 分析规划结果
+export interface PlanningResult extends AgentResult {
+  reportType: 'quarterly' | 'annual';
+  analysisSequence: string[];
+  riskFlags: RiskFlag[];
+  estimatedTime: number;
+}
+
+export interface RiskFlag {
+  type: 'high_debt' | 'high_receivables' | 'negative_ocf' | 'margin_decline';
+  severity: 'low' | 'medium' | 'high';
+  description: string;
+}
+
+// 利润表分析结果
+export interface ProfitabilityResult extends AgentResult {
+  revenueAnalysis: {
+    trend: 'growing' | 'stable' | 'declining';
+    growthRate: number;
+    coreBusinessRatio: number;
+    analysis: string;
+  };
+  marginAnalysis: {
+    grossMarginTrend: 'improving' | 'stable' | 'declining';
+    netMarginTrend: 'improving' | 'stable' | 'declining';
+    analysis: string;
+  };
+  costStructure: {
+    costRatio: number;
+    expenseBreakdown: Record<string, number>;
+    efficiency: string;
+  };
+  sustainability: {
+    score: number;
+    factors: string[];
+    conclusion: string;
+  };
+}
+
+// 资产负债表分析结果
+export interface BalanceSheetResult extends AgentResult {
+  assetQuality: {
+    assetGrowth: number;
+    cashPosition: 'strong' | 'adequate' | 'weak';
+    receivablesRisk: 'low' | 'medium' | 'high';
+    analysis: string;
+  };
+  leverageAnalysis: {
+    debtLevel: 'safe' | 'moderate' | 'high' | 'dangerous';
+    debtToAssetRatio: number;
+    interestCoverage: number;
+    analysis: string;
+  };
+  financialHealth: {
+    score: number;
+    liquidity: string;
+    solvency: string;
+    conclusion: string;
+  };
+}
+
+// 现金流分析结果
+export interface CashFlowResult extends AgentResult {
+  operatingCashFlow: {
+    quality: 'excellent' | 'good' | 'weak' | 'poor';
+    profitConversion: number;
+    sustainability: string;
+    analysis: string;
+  };
+  investingActivities: {
+    strategyAlignment: 'aligned' | 'questionable' | 'misaligned';
+    capexRatio: number;
+    analysis: string;
+  };
+  financingActivities: {
+    dependency: 'low' | 'moderate' | 'high';
+    dividendPolicy: string;
+    analysis: string;
+  };
+  freeCashFlow: {
+    trend: 'positive' | 'negative';
+    amount: number;
+    analysis: string;
+  };
+}
+
+// 三表联动分析结果
+export interface EarningsQualityResult extends AgentResult {
+  profitToCashValidation: {
+    isValidated: boolean;
+    ratio: number;
+    analysis: string;
+  };
+  receivablesRisk: {
+    receivablesToRevenue: number;
+    daysReceivable: number;
+    riskLevel: 'low' | 'medium' | 'high';
+    analysis: string;
+  };
+  freeCashFlowAnalysis: {
+    trend: string;
+    sustainability: string;
+    analysis: string;
+  };
+  overallQuality: {
+    score: number;
+    grade: 'A' | 'B' | 'C' | 'D' | 'F';
+    conclusion: string;
+  };
+}
+
+// 风险分析结果
+export interface RiskResult extends AgentResult {
+  debtRisk: {
+    level: 'low' | 'moderate' | 'high' | 'critical';
+    debtToAssetRatio: number;
+    interestCoverage: number;
+    analysis: string;
+  };
+  liquidityRisk: {
+    level: 'low' | 'moderate' | 'high';
+    currentRatio: number;
+    quickRatio: number;
+    analysis: string;
+  };
+  operationalRisk: {
+    level: 'low' | 'moderate' | 'high';
+    factors: string[];
+    analysis: string;
+  };
+  overallRisk: {
+    score: number;
+    grade: 'safe' | 'moderate' | 'risky' | 'dangerous';
+    recommendations: string[];
+  };
+}
+
+// 业务洞察结果
+export interface BusinessInsightResult extends AgentResult {
+  channelAnalysis: {
+    changes: string[];
+    impact: string;
+  };
+  productStructure: {
+    changes: string[];
+    trend: string;
+  };
+  industryPosition: {
+    cyclicalImpact: string;
+    competitivePosition: string;
+    marketTrend: string;
+  };
+  keyFindings: string[];
+}
+
+// 商业模式分析结果
+export interface BusinessModelResult extends AgentResult {
+  coreModel: {
+    type: string;
+    description: string;
+    moat: string[];
+  };
+  competitiveAdvantage: {
+    strengths: string[];
+    weaknesses: string[];
+    opportunities: string[];
+    threats: string[];
+  };
+  cultureAnalysis: {
+    innovationCapability: 'strong' | 'moderate' | 'weak';
+    employeeStability: 'high' | 'medium' | 'low';
+    customerLoyalty: 'high' | 'medium' | 'low';
+    analysis: string;
+  };
+  sustainability: {
+    score: number;
+    outlook: string;
+    recommendations: string[];
+  };
+}
+
+// 业绩预测结果
+export interface ForecastResult extends AgentResult {
+  assumptions: string[];
+  revenueForecast: {
+    nextQuarter: { min: number; max: number; expected: number };
+    fullYear: { min: number; max: number; expected: number };
+  };
+  profitForecast: {
+    nextQuarter: { min: number; max: number; expected: number };
+    fullYear: { min: number; max: number; expected: number };
+  };
+  confidence: 'high' | 'medium' | 'low';
+  risks: string[];
+  caveats: string[];
+}
+
+// 最终投资结论
+export interface FinalConclusionResult extends AgentResult {
+  companyQuality: {
+    isHealthy: boolean;
+    score: number;
+    summary: string;
+  };
+  investmentValue: {
+    hasLongTermValue: boolean;
+    valuationAssessment: 'undervalued' | 'fair' | 'overvalued';
+    summary: string;
+  };
+  riskAssessment: {
+    isAcceptable: boolean;
+    mainRisks: string[];
+    summary: string;
+  };
+  recommendation: {
+    action: 'strong_buy' | 'buy' | 'hold' | 'sell' | 'strong_sell';
+    targetInvestor: 'conservative' | 'growth' | 'aggressive';
+    timeHorizon: 'short' | 'medium' | 'long';
+    summary: string;
+  };
+  keyTakeaways: string[];
+}
+
+// ============ 完整分析报告 ============
+export interface AnalysisReport {
+  id: number;
+  userId?: number;
+  companyCode: string;
+  companyName: string;
+  reportType: 'quarterly' | 'annual';
+  reportPeriod: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  planningResult?: PlanningResult;
+  profitabilityResult?: ProfitabilityResult;
+  balanceSheetResult?: BalanceSheetResult;
+  cashFlowResult?: CashFlowResult;
+  earningsQualityResult?: EarningsQualityResult;
+  riskResult?: RiskResult;
+  businessInsightResult?: BusinessInsightResult;
+  businessModelResult?: BusinessModelResult;
+  forecastResult?: ForecastResult;
+  finalConclusion?: FinalConclusionResult;
+  comicData?: ComicData;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// 漫画数据
+export interface ComicData {
+  panels: ComicPanel[];
+  summary: string;
+  style: 'modern' | 'classic' | 'minimal';
+}
+
+export interface ComicPanel {
+  imageUrl: string;
+  caption: string;
+  dialogue?: string;
+  order: number;
+}
+
+// ============ API 请求/响应类型 ============
+export interface StartAnalysisRequest {
+  companyCode: string;
+  companyName?: string;
+  reportType: 'quarterly' | 'annual';
+  reportPeriod?: string;
+  options?: {
+    includeBusinessModel: boolean;
+    includeForecast: boolean;
+    includeComic: boolean;
+  };
+}
+
+export interface AnalysisProgress {
+  currentPhase: string;
+  completedAgents: string[];
+  totalAgents: number;
+  percentage: number;
+}
+
+// ============ Cloudflare Bindings ============
+export interface Bindings {
+  DB: D1Database;
+  CACHE: KVNamespace;
+  STORAGE: R2Bucket;
+  VECTORENGINE_API_KEY: string;
+  TUSHARE_TOKEN: string;
+  JWT_SECRET: string;
+}
