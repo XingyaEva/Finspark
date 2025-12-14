@@ -32,13 +32,6 @@ Financial Analysis Orchestrator
     └── Final Investment Conclusion Agent (投资结论)
 ```
 
-### 编排策略
-- **DAG混合编排**: 结合并行、串行和条件分支
-- **Phase 1**: 三表分析并行执行（约15秒）
-- **Phase 2**: 依赖Phase 1结果，部分可并行
-- **Phase 3**: 按需执行深度分析
-- **Final**: 整合所有结果生成投资结论
-
 ## 技术栈
 
 | 层级 | 技术选型 |
@@ -51,36 +44,72 @@ Financial Analysis Orchestrator
 | AI模型 | VectorEngine API (GPT-5.1) |
 | 股票数据 | Tushare Pro API |
 
-## 数据存储
+## 已完成功能
 
-### D1 数据库表结构
-| 表名 | 描述 | 主要字段 |
-|------|------|----------|
-| `stocks` | 股票基础信息 | ts_code, name, industry, is_hot |
-| `stocks_fts` | 全文搜索索引(FTS5) | name, symbol, ts_code, industry |
-| `users` | 用户数据 | email, name, subscription_tier |
-| `analysis_reports` | 分析报告 | company_code, status, result_json |
+### 用户认证系统 (JWT)
+- [x] 用户注册（邮箱/密码/用户名）
+- [x] 用户登录（JWT Token 签发）
+- [x] Token 刷新机制
+- [x] 用户信息获取与更新
+- [x] 登出（单设备/所有设备）
+- [x] 密码修改
 
-### 股票搜索策略
-1. **本地优先**: 优先从 D1 数据库查询（LIKE 模糊匹配）
-2. **Tushare 降级**: 本地无结果时调用 Tushare API
-3. **自动缓存**: 新发现的股票自动保存到本地 D1
-4. **FTS5 增强**: 支持英文/代码的全文搜索
+### D1 数据库集成
+- [x] 股票基础信息表 (`stocks`)
+- [x] 全文搜索索引 (`stocks_fts` - FTS5)
+- [x] 用户表 (`users`)
+- [x] 分析报告表 (`analysis_reports`)
+- [x] 用户收藏表 (`user_favorites`)
+- [x] 漫画数据表 (`comic_reports`)
+- [x] 用户会话表 (`user_sessions`)
 
-### 预置数据
-- 169 家 A 股上市公司（银行、白酒、科技、新能源等主流板块）
-- 热门股票标记（茅台、平安、比亚迪等）
-- 支持按名称、代码、行业搜索
+### 股票搜索
+- [x] 本地优先搜索（D1 LIKE 模糊匹配）
+- [x] Tushare API 降级策略
+- [x] 自动缓存新发现股票到本地
+- [x] 支持中文名、代码、行业搜索
+- [x] 预置 169 家 A 股上市公司
+
+### 用户收藏功能
+- [x] 添加/移除收藏
+- [x] 收藏列表查询
+- [x] 收藏备注功能
+- [x] 收藏状态检查
+
+### PDF 报告导出
+- [x] 可打印 HTML 报告生成
+- [x] 黑金风格专业排版
+- [x] 投资建议摘要
+- [x] 盈利能力分析
+- [x] 风险评估详情
+- [x] 关键要点总结
+
+### AI 漫画生成
+- [x] 漫画脚本生成（GPT-4o）
+- [x] 漫画面板图片生成（DALL-E 3）
+- [x] 文字版漫画备选方案
+- [x] 多种漫画风格（modern/classic/minimal）
+- [x] 漫画数据持久化
+
+### 前端页面
+- [x] 首页（黑金风格，股票搜索，热门企业）
+- [x] 分析页面（10大Agent进度显示，分析结果展示）
+- [x] 登录/注册弹窗
+- [x] 用户状态管理
+- [x] 我的报告页面
+- [x] 我的收藏页面
+- [x] PDF 导出按钮
+- [x] AI 漫画生成按钮
 
 ## API 接口
 
 ### 股票相关
 | 接口 | 方法 | 描述 |
 |------|------|------|
-| `/api/stock/search?q=` | GET | 搜索股票（支持中文名、代码、行业） |
+| `/api/stock/search?q=` | GET | 搜索股票 |
 | `/api/stock/basic/:code` | GET | 股票基本信息 |
 | `/api/stock/daily/:code` | GET | 日线数据 |
-| `/api/stock/financial/:code/:type` | GET | 财务数据 (income/balance/cashflow) |
+| `/api/stock/financial/:code/:type` | GET | 财务数据 |
 | `/api/stock/hot` | GET | 热门股票推荐 |
 
 ### 分析相关
@@ -91,24 +120,56 @@ Financial Analysis Orchestrator
 | `/api/analyze/result/:id` | GET | 获取结果 |
 | `/api/analyze/stream/:id` | GET | 流式进度(SSE) |
 
+### 认证相关
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/auth/register` | POST | 用户注册 |
+| `/api/auth/login` | POST | 用户登录 |
+| `/api/auth/refresh` | POST | 刷新令牌 |
+| `/api/auth/logout` | POST | 登出 |
+| `/api/auth/me` | GET | 获取当前用户 |
+| `/api/auth/me` | PUT | 更新用户信息 |
+| `/api/auth/change-password` | POST | 修改密码 |
+
+### 收藏相关
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/favorites` | GET | 获取收藏列表 |
+| `/api/favorites` | POST | 添加收藏 |
+| `/api/favorites/check/:code` | GET | 检查收藏状态 |
+| `/api/favorites/:code` | PUT | 更新收藏备注 |
+| `/api/favorites/:code` | DELETE | 移除收藏 |
+
+### 报告相关
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/reports/my` | GET | 获取我的报告列表 |
+| `/api/reports/recent` | GET | 获取最近公开报告 |
+| `/api/reports/:id` | GET | 获取报告详情 |
+| `/api/reports/:id` | DELETE | 删除报告 |
+| `/api/reports/:id/pdf` | GET | 导出 PDF |
+| `/api/reports/:id/comic` | POST | 生成漫画 |
+| `/api/reports/:id/comic` | GET | 获取漫画 |
+| `/api/reports/:id/comic-text` | POST | 生成文字漫画 |
+
 ### 系统相关
 | 接口 | 方法 | 描述 |
 |------|------|------|
-| `/api/health` | GET | 服务健康状态（含数据库状态） |
-| `/api/db/status` | GET | 数据库初始化状态 |
+| `/api/health` | GET | 服务健康状态 |
+| `/api/db/status` | GET | 数据库状态 |
 
-## Tushare 缓存策略
+## 数据库结构
 
-| 数据类型 | 缓存TTL | Key格式 |
-|----------|---------|---------|
-| 股票基本信息 | 7天 | `stock:basic:{code}` |
-| 历史日线 | 30天 | `stock:daily:{code}:{date}` |
-| 当日数据 | 5分钟 | `stock:realtime:{code}` |
-| 财务报表 | 24小时 | `finance:{code}:{type}:{period}` |
-
-### 频率限制
-- 令牌桶算法：容量50，补充率0.8/秒
-- 适配Tushare 120积分限制（50次/分钟）
+### D1 表结构
+| 表名 | 描述 |
+|------|------|
+| `stocks` | 股票基础信息（169家预置） |
+| `stocks_fts` | 全文搜索索引(FTS5) |
+| `users` | 用户数据 |
+| `analysis_reports` | 分析报告 |
+| `user_favorites` | 用户收藏 |
+| `comic_reports` | 漫画数据 |
+| `user_sessions` | 用户会话/刷新令牌 |
 
 ## 本地开发
 
@@ -129,23 +190,8 @@ pm2 start ecosystem.config.cjs
 # 查看日志
 pm2 logs --nostream
 
-# 停止服务
-pm2 delete all
-
 # 重置数据库（清空重建）
 npm run db:reset
-```
-
-### 数据库命令
-```bash
-# 查看股票数量
-npm run db:status
-
-# 执行 SQL 查询
-npm run db:console -- --command="SELECT * FROM stocks WHERE name LIKE '%茅台%';"
-
-# 应用迁移到生产环境
-npm run db:migrate:prod
 ```
 
 ## 环境变量
@@ -175,56 +221,48 @@ wrangler pages secret put TUSHARE_TOKEN
 wrangler pages secret put JWT_SECRET
 ```
 
-## 开发进度
-
-### 已完成
-- [x] 项目基础架构搭建
-- [x] Multi-Agent编排器设计与实现
-- [x] VectorEngine API封装
-- [x] Tushare API封装及缓存策略
-- [x] **D1 数据库集成（股票基础数据）**
-- [x] **本地优先 + Tushare降级搜索策略**
-- [x] **预置169家A股上市公司数据**
-- [x] 前端首页（黑金风格）
-- [x] 前端分析页面
-- [x] API路由实现
-- [x] 类型定义完善
-
-### 待完成
-- [ ] 用户认证系统
-- [ ] 分析报告持久化到D1
-- [ ] AI漫画生成功能
-- [ ] PDF报告导出
-- [ ] 用户收藏功能
-- [ ] 更多股票数据批量导入
-
 ## 项目结构
 
 ```
 webapp/
 ├── src/
-│   ├── agents/           # Agent系统
+│   ├── agents/              # Agent系统
 │   │   ├── orchestrator.ts  # 编排器
 │   │   └── prompts.ts       # Agent提示词
-│   ├── services/         # 服务层
+│   ├── services/            # 服务层
 │   │   ├── vectorengine.ts  # AI API
 │   │   ├── tushare.ts       # Tushare API
-│   │   └── stockdb.ts       # D1 股票数据库服务
-│   ├── routes/           # API路由
-│   │   └── api.ts
-│   ├── types/            # TypeScript类型
+│   │   ├── stockdb.ts       # D1 股票数据库
+│   │   ├── auth.ts          # 用户认证
+│   │   ├── favorites.ts     # 收藏服务
+│   │   ├── reports.ts       # 报告服务
+│   │   ├── comic.ts         # 漫画生成
+│   │   └── pdf.ts           # PDF 导出
+│   ├── routes/              # API路由
+│   │   ├── api.ts           # 主API路由
+│   │   ├── auth.ts          # 认证路由
+│   │   ├── favorites.ts     # 收藏路由
+│   │   └── reports.ts       # 报告路由
+│   ├── middleware/          # 中间件
+│   │   └── auth.ts          # 认证中间件
+│   ├── types/               # TypeScript类型
 │   │   └── index.ts
-│   └── index.tsx         # 主入口
-├── migrations/           # D1 数据库迁移
-│   └── 0001_stock_tables.sql
-├── docs/
-│   └── TECHNICAL_DESIGN.md  # 技术设计文档
-├── public/               # 静态资源
-├── seed.sql              # 股票初始数据
-├── ecosystem.config.cjs  # PM2配置
-├── wrangler.jsonc        # Cloudflare配置
+│   └── index.tsx            # 主入口+前端页面
+├── migrations/              # D1 数据库迁移
+│   ├── 0001_stock_tables.sql
+│   └── 0002_user_features.sql
+├── seed.sql                 # 股票初始数据
+├── ecosystem.config.cjs     # PM2配置
+├── wrangler.jsonc           # Cloudflare配置
 └── package.json
 ```
+
+## 待优化事项
+- [ ] 搜索性能优化（FTS5 中文分词）
+- [ ] 更多股票数据批量导入
+- [ ] 用户订阅等级功能
+- [ ] 分析结果缓存策略优化
+- [ ] 更多漫画风格支持
 
 ## 许可证
 

@@ -1,0 +1,375 @@
+// 报告相关 API 路由 - PDF 导出和漫画生成
+
+import { Hono } from 'hono';
+import { createReportsService } from '../services/reports';
+import { createComicService } from '../services/comic';
+import { generatePrintableReport, type PDFReportOptions } from '../services/pdf';
+import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
+import type { Bindings, AnalysisReport } from '../types';
+
+const reports = new Hono<{ Bindings: Bindings }>();
+
+// ============ 获取报告列表 (需认证) ============
+reports.get('/my', authMiddleware(), async (c) => {
+  try {
+    const userId = c.get('userId');
+    const limit = parseInt(c.req.query('limit') || '20');
+    const offset = parseInt(c.req.query('offset') || '0');
+    
+    if (!c.env.DB || !c.env.CACHE) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const list = await reportsService.getUserReports(userId, limit, offset);
+    const total = await reportsService.getUserReportCount(userId);
+    
+    return c.json({
+      success: true,
+      data: list,
+      total,
+      limit,
+      offset,
+    });
+  } catch (error) {
+    console.error('Get my reports error:', error);
+    return c.json({ success: false, error: '获取报告列表失败' }, 500);
+  }
+});
+
+// ============ 获取最近公开报告 ============
+reports.get('/recent', async (c) => {
+  try {
+    const limit = parseInt(c.req.query('limit') || '10');
+    
+    if (!c.env.DB || !c.env.CACHE) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const list = await reportsService.getRecentPublicReports(limit);
+    
+    return c.json({
+      success: true,
+      data: list,
+    });
+  } catch (error) {
+    console.error('Get recent reports error:', error);
+    return c.json({ success: false, error: '获取最近报告失败' }, 500);
+  }
+});
+
+// ============ 获取报告详情 ============
+reports.get('/:id', optionalAuthMiddleware(), async (c) => {
+  try {
+    const reportId = parseInt(c.req.param('id'));
+    
+    if (isNaN(reportId)) {
+      return c.json({ success: false, error: '无效的报告ID' }, 400);
+    }
+    
+    if (!c.env.DB || !c.env.CACHE) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const report = await reportsService.getReport(reportId);
+    
+    if (!report) {
+      return c.json({ success: false, error: '报告不存在' }, 404);
+    }
+    
+    // 获取完整结果
+    const result = await reportsService.getReportResult(reportId);
+    const progress = await reportsService.getProgress(reportId);
+    
+    return c.json({
+      success: true,
+      report: {
+        id: report.id,
+        companyCode: report.company_code,
+        companyName: report.company_name,
+        reportType: report.report_type,
+        reportPeriod: report.report_period,
+        status: report.status,
+        comicStatus: report.comic_status,
+        comicId: report.comic_id,
+        createdAt: report.created_at,
+        updatedAt: report.updated_at,
+        result,
+        progress,
+      },
+    });
+  } catch (error) {
+    console.error('Get report error:', error);
+    return c.json({ success: false, error: '获取报告失败' }, 500);
+  }
+});
+
+// ============ 删除报告 (需认证) ============
+reports.delete('/:id', authMiddleware(), async (c) => {
+  try {
+    const userId = c.get('userId');
+    const reportId = parseInt(c.req.param('id'));
+    
+    if (isNaN(reportId)) {
+      return c.json({ success: false, error: '无效的报告ID' }, 400);
+    }
+    
+    if (!c.env.DB || !c.env.CACHE) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const deleted = await reportsService.deleteReport(reportId, userId);
+    
+    if (!deleted) {
+      return c.json({ success: false, error: '删除报告失败或无权限' }, 400);
+    }
+    
+    return c.json({ success: true });
+  } catch (error) {
+    console.error('Delete report error:', error);
+    return c.json({ success: false, error: '删除报告失败' }, 500);
+  }
+});
+
+// ============ 导出 PDF 报告 ============
+reports.get('/:id/pdf', async (c) => {
+  try {
+    const reportId = parseInt(c.req.param('id'));
+    
+    if (isNaN(reportId)) {
+      return c.json({ success: false, error: '无效的报告ID' }, 400);
+    }
+    
+    if (!c.env.DB || !c.env.CACHE) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const report = await reportsService.getReport(reportId);
+    
+    if (!report) {
+      return c.json({ success: false, error: '报告不存在' }, 404);
+    }
+    
+    if (report.status !== 'completed') {
+      return c.json({ success: false, error: '报告尚未完成' }, 400);
+    }
+    
+    const result = await reportsService.getReportResult(reportId);
+    
+    if (!result) {
+      return c.json({ success: false, error: '无法获取报告结果' }, 500);
+    }
+    
+    // 生成可打印的 HTML
+    const options: PDFReportOptions = {
+      companyName: report.company_name,
+      companyCode: report.company_code,
+      reportDate: new Date(report.created_at).toLocaleDateString('zh-CN'),
+      includeCharts: true,
+    };
+    
+    const html = generatePrintableReport(result as Partial<AnalysisReport>, options);
+    
+    return c.html(html);
+  } catch (error) {
+    console.error('Export PDF error:', error);
+    return c.json({ success: false, error: '导出报告失败' }, 500);
+  }
+});
+
+// ============ 生成漫画 ============
+reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
+  try {
+    const reportId = parseInt(c.req.param('id'));
+    const userId = c.get('userId');
+    const body = await c.req.json<{
+      style?: 'modern' | 'classic' | 'minimal';
+      panelCount?: number;
+    }>();
+    
+    if (isNaN(reportId)) {
+      return c.json({ success: false, error: '无效的报告ID' }, 400);
+    }
+    
+    if (!c.env.DB || !c.env.CACHE || !c.env.VECTORENGINE_API_KEY) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const report = await reportsService.getReport(reportId);
+    
+    if (!report) {
+      return c.json({ success: false, error: '报告不存在' }, 404);
+    }
+    
+    if (report.status !== 'completed') {
+      return c.json({ success: false, error: '报告尚未完成，无法生成漫画' }, 400);
+    }
+    
+    // 检查是否已有漫画
+    if (report.comic_status === 'completed' && report.comic_id) {
+      // 返回现有漫画
+      const existingComic = await c.env.DB.prepare(
+        'SELECT * FROM comic_reports WHERE id = ?'
+      ).bind(report.comic_id).first();
+      
+      if (existingComic) {
+        return c.json({
+          success: true,
+          comic: {
+            id: existingComic.id,
+            style: existingComic.style,
+            summary: existingComic.summary,
+            panels: existingComic.panels_json ? JSON.parse(existingComic.panels_json as string) : [],
+            status: existingComic.status,
+          },
+        });
+      }
+    }
+    
+    // 更新漫画生成状态
+    await reportsService.updateComicStatus(reportId, 'generating');
+    
+    // 获取报告结果
+    const result = await reportsService.getReportResult(reportId);
+    
+    if (!result) {
+      await reportsService.updateComicStatus(reportId, 'failed');
+      return c.json({ success: false, error: '无法获取报告结果' }, 500);
+    }
+    
+    // 生成漫画
+    const comicService = createComicService(c.env.VECTORENGINE_API_KEY);
+    const comicResult = await comicService.generateComic(
+      { ...result, companyName: report.company_name } as Partial<AnalysisReport>,
+      { style: body.style || 'modern', panelCount: body.panelCount || 4 }
+    );
+    
+    if (!comicResult.success || !comicResult.comic) {
+      await reportsService.updateComicStatus(reportId, 'failed');
+      return c.json({ success: false, error: comicResult.error || '漫画生成失败' }, 500);
+    }
+    
+    // 保存漫画到数据库
+    const comicInsertResult = await c.env.DB.prepare(`
+      INSERT INTO comic_reports (report_id, user_id, company_code, company_name, style, summary, panels_json, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
+    `).bind(
+      reportId,
+      userId || null,
+      report.company_code,
+      report.company_name,
+      comicResult.comic.style || 'modern',
+      comicResult.comic.summary || '',
+      JSON.stringify(comicResult.comic.panels)
+    ).run();
+    
+    const comicId = comicInsertResult.meta.last_row_id as number;
+    
+    // 更新报告的漫画状态
+    await reportsService.updateComicStatus(reportId, 'completed', comicId);
+    
+    return c.json({
+      success: true,
+      comic: {
+        id: comicId,
+        style: comicResult.comic.style,
+        summary: comicResult.comic.summary,
+        panels: comicResult.comic.panels,
+        status: 'completed',
+      },
+    });
+  } catch (error) {
+    console.error('Generate comic error:', error);
+    return c.json({ success: false, error: '生成漫画失败' }, 500);
+  }
+});
+
+// ============ 获取漫画 ============
+reports.get('/:id/comic', async (c) => {
+  try {
+    const reportId = parseInt(c.req.param('id'));
+    
+    if (isNaN(reportId)) {
+      return c.json({ success: false, error: '无效的报告ID' }, 400);
+    }
+    
+    if (!c.env.DB) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const comic = await c.env.DB.prepare(
+      'SELECT * FROM comic_reports WHERE report_id = ? ORDER BY id DESC LIMIT 1'
+    ).bind(reportId).first();
+    
+    if (!comic) {
+      return c.json({ success: false, error: '漫画不存在' }, 404);
+    }
+    
+    return c.json({
+      success: true,
+      comic: {
+        id: comic.id,
+        style: comic.style,
+        summary: comic.summary,
+        panels: comic.panels_json ? JSON.parse(comic.panels_json as string) : [],
+        status: comic.status,
+        createdAt: comic.created_at,
+      },
+    });
+  } catch (error) {
+    console.error('Get comic error:', error);
+    return c.json({ success: false, error: '获取漫画失败' }, 500);
+  }
+});
+
+// ============ 生成漫画文字版（备选方案）============
+reports.post('/:id/comic-text', async (c) => {
+  try {
+    const reportId = parseInt(c.req.param('id'));
+    
+    if (isNaN(reportId)) {
+      return c.json({ success: false, error: '无效的报告ID' }, 400);
+    }
+    
+    if (!c.env.DB || !c.env.CACHE || !c.env.VECTORENGINE_API_KEY) {
+      return c.json({ success: false, error: '服务配置错误' }, 500);
+    }
+    
+    const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+    const report = await reportsService.getReport(reportId);
+    
+    if (!report) {
+      return c.json({ success: false, error: '报告不存在' }, 404);
+    }
+    
+    if (report.status !== 'completed') {
+      return c.json({ success: false, error: '报告尚未完成' }, 400);
+    }
+    
+    const result = await reportsService.getReportResult(reportId);
+    
+    if (!result) {
+      return c.json({ success: false, error: '无法获取报告结果' }, 500);
+    }
+    
+    const comicService = createComicService(c.env.VECTORENGINE_API_KEY);
+    const comicText = await comicService.generateComicText(
+      { ...result, companyName: report.company_name } as Partial<AnalysisReport>
+    );
+    
+    return c.json({
+      success: true,
+      comicText,
+    });
+  } catch (error) {
+    console.error('Generate comic text error:', error);
+    return c.json({ success: false, error: '生成漫画文字失败' }, 500);
+  }
+});
+
+export default reports;

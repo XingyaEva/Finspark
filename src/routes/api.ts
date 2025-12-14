@@ -4,7 +4,9 @@ import { cors } from 'hono/cors';
 import { createVectorEngineService } from '../services/vectorengine';
 import { createTushareService } from '../services/tushare';
 import { createStockDBService } from '../services/stockdb';
+import { createReportsService } from '../services/reports';
 import { createOrchestrator } from '../agents/orchestrator';
+import { optionalAuthMiddleware } from '../middleware/auth';
 import type { Bindings, StartAnalysisRequest, AnalysisProgress } from '../types';
 
 const api = new Hono<{ Bindings: Bindings }>();
@@ -257,13 +259,16 @@ api.get('/stock/financial/:code/:type', async (c) => {
 });
 
 // ============ 开始财报分析 ============
-api.post('/analyze/start', async (c) => {
+api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
   try {
     const body = await c.req.json<StartAnalysisRequest>();
     
     if (!body.companyCode) {
       return c.json({ success: false, error: '请提供股票代码' }, 400);
     }
+
+    // 获取可选的用户ID
+    const userId = c.get('userId') || null;
 
     // 创建服务实例
     const vectorEngine = createVectorEngineService(c.env.VECTORENGINE_API_KEY);
@@ -289,8 +294,24 @@ api.post('/analyze/start', async (c) => {
       }
     }
 
-    // 创建分析记录
-    const reportId = Date.now();
+    // 创建分析记录 - 支持 D1 持久化和 KV 临时存储
+    let reportId: number;
+    let reportsService: ReturnType<typeof createReportsService> | null = null;
+    
+    if (c.env.DB && c.env.CACHE) {
+      // 使用 D1 数据库持久化
+      reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      reportId = await reportsService.createReport(
+        body.companyCode,
+        companyName,
+        body.reportType || 'annual',
+        userId,
+        body.reportPeriod
+      );
+    } else {
+      // 降级：仅使用 KV 临时存储
+      reportId = Date.now();
+    }
 
     // 创建编排器并开始分析
     const orchestrator = createOrchestrator({
@@ -308,38 +329,51 @@ api.post('/analyze/start', async (c) => {
       includeForecast: body.options?.includeForecast ?? true,
     });
 
-    // 存储分析结果（使用KV临时存储）
+    // 存储分析结果
     analysisPromise.then(async (result) => {
-      await c.env.CACHE.put(
-        `analysis:${reportId}`,
-        JSON.stringify({ ...result, status: 'completed' }),
-        { expirationTtl: 3600 }
-      );
+      if (reportsService) {
+        // 保存到 D1 数据库
+        await reportsService.saveResult(reportId, result);
+      } else {
+        // 降级：保存到 KV
+        await c.env.CACHE.put(
+          `analysis:${reportId}`,
+          JSON.stringify({ ...result, status: 'completed' }),
+          { expirationTtl: 3600 }
+        );
+      }
     }).catch(async (error) => {
-      await c.env.CACHE.put(
-        `analysis:${reportId}`,
-        JSON.stringify({ status: 'failed', error: error.message }),
-        { expirationTtl: 3600 }
-      );
+      if (reportsService) {
+        await reportsService.markFailed(reportId, error.message);
+      } else {
+        await c.env.CACHE.put(
+          `analysis:${reportId}`,
+          JSON.stringify({ status: 'failed', error: error.message }),
+          { expirationTtl: 3600 }
+        );
+      }
     });
 
-    // 初始化状态
-    await c.env.CACHE.put(
-      `analysis:${reportId}`,
-      JSON.stringify({
-        companyCode: body.companyCode,
-        companyName,
-        status: 'processing',
-        progress: { currentPhase: '初始化', completedAgents: [], totalAgents: 10, percentage: 0 },
-      }),
-      { expirationTtl: 3600 }
-    );
+    // 初始化状态（仅 KV 模式需要）
+    if (!reportsService) {
+      await c.env.CACHE.put(
+        `analysis:${reportId}`,
+        JSON.stringify({
+          companyCode: body.companyCode,
+          companyName,
+          status: 'processing',
+          progress: { currentPhase: '初始化', completedAgents: [], totalAgents: 10, percentage: 0 },
+        }),
+        { expirationTtl: 3600 }
+      );
+    }
 
     return c.json({
       success: true,
       reportId,
       estimatedTime: 60,
       message: '分析已开始',
+      useD1: !!reportsService,
     });
   } catch (error) {
     console.error('Start analysis error:', error);
@@ -349,10 +383,28 @@ api.post('/analyze/start', async (c) => {
 
 // ============ 查询分析状态 ============
 api.get('/analyze/status/:id', async (c) => {
-  const reportId = c.req.param('id');
+  const reportIdStr = c.req.param('id');
+  const reportId = parseInt(reportIdStr);
 
   try {
-    const cached = await c.env.CACHE.get(`analysis:${reportId}`, 'json');
+    // 优先从 D1 查询（新的持久化报告）
+    if (c.env.DB && c.env.CACHE && !isNaN(reportId)) {
+      const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      const report = await reportsService.getReport(reportId);
+      
+      if (report) {
+        const progress = await reportsService.getProgress(reportId);
+        return c.json({
+          success: true,
+          status: report.status,
+          progress: progress || { currentPhase: report.status, completedAgents: [], totalAgents: 10, percentage: report.status === 'completed' ? 100 : 0 },
+          source: 'd1',
+        });
+      }
+    }
+    
+    // 降级：从 KV 查询（旧的临时报告）
+    const cached = await c.env.CACHE.get(`analysis:${reportIdStr}`, 'json');
     
     if (!cached) {
       return c.json({ success: false, error: '分析报告不存在' }, 404);
@@ -364,6 +416,7 @@ api.get('/analyze/status/:id', async (c) => {
       success: true,
       status: report.status,
       progress: report.progress,
+      source: 'kv',
     });
   } catch (error) {
     console.error('Status check error:', error);
@@ -373,10 +426,36 @@ api.get('/analyze/status/:id', async (c) => {
 
 // ============ 获取分析结果 ============
 api.get('/analyze/result/:id', async (c) => {
-  const reportId = c.req.param('id');
+  const reportIdStr = c.req.param('id');
+  const reportId = parseInt(reportIdStr);
 
   try {
-    const cached = await c.env.CACHE.get(`analysis:${reportId}`, 'json');
+    // 优先从 D1 查询（新的持久化报告）
+    if (c.env.DB && c.env.CACHE && !isNaN(reportId)) {
+      const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      const report = await reportsService.getReport(reportId);
+      
+      if (report) {
+        const result = await reportsService.getReportResult(reportId);
+        const progress = await reportsService.getProgress(reportId);
+        
+        return c.json({
+          success: true,
+          report: {
+            id: report.id,
+            companyCode: report.company_code,
+            companyName: report.company_name,
+            status: report.status,
+            progress: progress || { currentPhase: report.status, completedAgents: [], totalAgents: 10, percentage: report.status === 'completed' ? 100 : 0 },
+            ...result,
+          },
+          source: 'd1',
+        });
+      }
+    }
+    
+    // 降级：从 KV 查询（旧的临时报告）
+    const cached = await c.env.CACHE.get(`analysis:${reportIdStr}`, 'json');
     
     if (!cached) {
       return c.json({ success: false, error: '分析报告不存在' }, 404);
@@ -385,6 +464,7 @@ api.get('/analyze/result/:id', async (c) => {
     return c.json({
       success: true,
       report: cached,
+      source: 'kv',
     });
   } catch (error) {
     console.error('Get result error:', error);

@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import api from './routes/api';
+import auth from './routes/auth';
+import favorites from './routes/favorites';
+import reports from './routes/reports';
 import type { Bindings } from './types';
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -10,6 +13,9 @@ app.use('/*', cors());
 
 // API路由
 app.route('/api', api);
+app.route('/api/auth', auth);
+app.route('/api/favorites', favorites);
+app.route('/api/reports', reports);
 
 // ============ 首页 ============
 app.get('/', (c) => {
@@ -24,87 +30,29 @@ app.get('/', (c) => {
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
-        
-        body {
-            font-family: 'Noto Sans SC', sans-serif;
-            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 100%);
-            min-height: 100vh;
-        }
-        
-        .gold-text {
-            color: #d4af37;
-        }
-        
-        .gold-border {
-            border-color: #d4af37;
-        }
-        
-        .gold-glow {
-            box-shadow: 0 0 20px rgba(212, 175, 55, 0.3);
-        }
-        
-        .gold-gradient {
-            background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-        
-        .card-hover:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 10px 40px rgba(212, 175, 55, 0.2);
-        }
-        
-        .search-input {
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(212, 175, 55, 0.3);
-            transition: all 0.3s ease;
-        }
-        
-        .search-input:focus {
-            border-color: #d4af37;
-            box-shadow: 0 0 20px rgba(212, 175, 55, 0.3);
-            outline: none;
-        }
-        
-        .stock-card {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(212, 175, 55, 0.2);
-            transition: all 0.3s ease;
-        }
-        
-        .stock-card:hover {
-            background: rgba(255, 255, 255, 0.08);
-            border-color: #d4af37;
-            transform: translateY(-2px);
-        }
-        
-        .btn-gold {
-            background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%);
-            color: #0a0a0a;
-            font-weight: 600;
-            transition: all 0.3s ease;
-        }
-        
-        .btn-gold:hover {
-            transform: scale(1.02);
-            box-shadow: 0 5px 20px rgba(212, 175, 55, 0.4);
-        }
-        
-        .loading-dot {
-            animation: pulse 1.5s infinite;
-        }
-        
-        @keyframes pulse {
-            0%, 100% { opacity: 0.3; }
-            50% { opacity: 1; }
-        }
-        
-        .search-results {
-            background: rgba(26, 26, 46, 0.95);
-            border: 1px solid rgba(212, 175, 55, 0.3);
-            backdrop-filter: blur(10px);
-        }
+        body { font-family: 'Noto Sans SC', sans-serif; background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 100%); min-height: 100vh; }
+        .gold-text { color: #d4af37; }
+        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        .search-input { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(212, 175, 55, 0.3); transition: all 0.3s ease; }
+        .search-input:focus { border-color: #d4af37; box-shadow: 0 0 20px rgba(212, 175, 55, 0.3); outline: none; }
+        .stock-card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(212, 175, 55, 0.2); transition: all 0.3s ease; }
+        .stock-card:hover { background: rgba(255, 255, 255, 0.08); border-color: #d4af37; transform: translateY(-2px); }
+        .btn-gold { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%); color: #0a0a0a; font-weight: 600; transition: all 0.3s ease; }
+        .btn-gold:hover { transform: scale(1.02); box-shadow: 0 5px 20px rgba(212, 175, 55, 0.4); }
+        .btn-outline { border: 1px solid rgba(212, 175, 55, 0.5); color: #d4af37; transition: all 0.3s ease; }
+        .btn-outline:hover { background: rgba(212, 175, 55, 0.1); }
+        .card-hover:hover { transform: translateY(-4px); box-shadow: 0 10px 40px rgba(212, 175, 55, 0.2); }
+        .loading-dot { animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+        .search-results { background: rgba(26, 26, 46, 0.95); border: 1px solid rgba(212, 175, 55, 0.3); backdrop-filter: blur(10px); }
+        .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 100; }
+        .modal.active { display: flex; align-items: center; justify-content: center; }
+        .modal-content { background: linear-gradient(135deg, #1a1a2e 0%, #2a2a4e 100%); border: 1px solid rgba(212, 175, 55, 0.3); }
+        .input-field { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: white; }
+        .input-field:focus { border-color: #d4af37; outline: none; }
+        .user-menu { position: relative; }
+        .dropdown { display: none; position: absolute; top: 100%; right: 0; background: #1a1a2e; border: 1px solid rgba(212, 175, 55, 0.3); border-radius: 8px; min-width: 200px; z-index: 100; }
+        .dropdown.active { display: block; }
     </style>
 </head>
 <body class="text-white">
@@ -116,15 +64,83 @@ app.get('/', (c) => {
                 <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
             </div>
             <div class="flex items-center space-x-6">
-                <a href="#" class="text-gray-400 hover:text-white transition">首页</a>
-                <a href="#" class="text-gray-400 hover:text-white transition">分析报告</a>
-                <a href="#" class="text-gray-400 hover:text-white transition">AI漫画</a>
-                <button class="btn-gold px-4 py-2 rounded-lg">
-                    <i class="fas fa-user mr-2"></i>登录
-                </button>
+                <a href="/" class="text-gray-400 hover:text-white transition">首页</a>
+                <a href="/my-reports" class="text-gray-400 hover:text-white transition">我的报告</a>
+                <a href="/favorites" class="text-gray-400 hover:text-white transition">我的收藏</a>
+                
+                <!-- 未登录状态 -->
+                <div id="authButtons" class="flex items-center space-x-3">
+                    <button onclick="showModal('loginModal')" class="btn-outline px-4 py-2 rounded-lg">登录</button>
+                    <button onclick="showModal('registerModal')" class="btn-gold px-4 py-2 rounded-lg">注册</button>
+                </div>
+                
+                <!-- 已登录状态 -->
+                <div id="userMenu" class="user-menu hidden">
+                    <button onclick="toggleDropdown()" class="flex items-center space-x-2 px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700">
+                        <i class="fas fa-user-circle gold-text"></i>
+                        <span id="userName" class="text-sm"></span>
+                        <i class="fas fa-chevron-down text-xs text-gray-400"></i>
+                    </button>
+                    <div id="userDropdown" class="dropdown mt-2 py-2">
+                        <a href="/my-reports" class="block px-4 py-2 hover:bg-gray-800 text-sm"><i class="fas fa-file-alt mr-2 gold-text"></i>我的报告</a>
+                        <a href="/favorites" class="block px-4 py-2 hover:bg-gray-800 text-sm"><i class="fas fa-heart mr-2 gold-text"></i>我的收藏</a>
+                        <hr class="border-gray-700 my-2">
+                        <button onclick="logout()" class="w-full text-left px-4 py-2 hover:bg-gray-800 text-sm text-red-400"><i class="fas fa-sign-out-alt mr-2"></i>退出登录</button>
+                    </div>
+                </div>
             </div>
         </div>
     </nav>
+
+    <!-- 登录弹窗 -->
+    <div id="loginModal" class="modal">
+        <div class="modal-content rounded-xl p-8 max-w-md w-full mx-4">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold gold-gradient">登录</h3>
+                <button onclick="hideModal('loginModal')" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+            </div>
+            <form id="loginForm" onsubmit="handleLogin(event)">
+                <div class="mb-4">
+                    <label class="block text-sm text-gray-400 mb-2">邮箱</label>
+                    <input type="email" name="email" required class="input-field w-full px-4 py-3 rounded-lg" placeholder="请输入邮箱">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-sm text-gray-400 mb-2">密码</label>
+                    <input type="password" name="password" required class="input-field w-full px-4 py-3 rounded-lg" placeholder="请输入密码">
+                </div>
+                <button type="submit" class="btn-gold w-full py-3 rounded-lg">登录</button>
+                <p class="text-center text-gray-400 text-sm mt-4">还没有账号？<a href="#" onclick="switchModal('loginModal','registerModal')" class="gold-text">立即注册</a></p>
+            </form>
+            <div id="loginError" class="hidden mt-4 p-3 bg-red-500/20 border border-red-500 rounded-lg text-red-400 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- 注册弹窗 -->
+    <div id="registerModal" class="modal">
+        <div class="modal-content rounded-xl p-8 max-w-md w-full mx-4">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold gold-gradient">注册</h3>
+                <button onclick="hideModal('registerModal')" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+            </div>
+            <form id="registerForm" onsubmit="handleRegister(event)">
+                <div class="mb-4">
+                    <label class="block text-sm text-gray-400 mb-2">用户名</label>
+                    <input type="text" name="name" required class="input-field w-full px-4 py-3 rounded-lg" placeholder="请输入用户名">
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm text-gray-400 mb-2">邮箱</label>
+                    <input type="email" name="email" required class="input-field w-full px-4 py-3 rounded-lg" placeholder="请输入邮箱">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-sm text-gray-400 mb-2">密码</label>
+                    <input type="password" name="password" required minlength="6" class="input-field w-full px-4 py-3 rounded-lg" placeholder="至少6位密码">
+                </div>
+                <button type="submit" class="btn-gold w-full py-3 rounded-lg">注册</button>
+                <p class="text-center text-gray-400 text-sm mt-4">已有账号？<a href="#" onclick="switchModal('registerModal','loginModal')" class="gold-text">立即登录</a></p>
+            </form>
+            <div id="registerError" class="hidden mt-4 p-3 bg-red-500/20 border border-red-500 rounded-lg text-red-400 text-sm"></div>
+        </div>
+    </div>
 
     <!-- 主内容区 -->
     <main class="pt-24 pb-16 px-4">
@@ -136,8 +152,7 @@ app.get('/', (c) => {
                     <span class="text-white">智能财报分析</span>
                 </h1>
                 <p class="text-gray-400 text-lg max-w-2xl mx-auto">
-                    多Agent协同分析，深度解读企业财务健康状况，
-                    为您提供专业的投资决策支持
+                    多Agent协同分析，深度解读企业财务健康状况，为您提供专业的投资决策支持
                 </p>
             </div>
 
@@ -145,24 +160,12 @@ app.get('/', (c) => {
             <div class="relative max-w-2xl mx-auto mb-16">
                 <div class="relative">
                     <i class="fas fa-search absolute left-5 top-1/2 -translate-y-1/2 text-gray-500"></i>
-                    <input 
-                        type="text" 
-                        id="searchInput"
-                        class="search-input w-full py-4 pl-14 pr-32 rounded-xl text-white text-lg"
-                        placeholder="输入股票代码或公司名称..."
-                    >
-                    <button 
-                        id="searchBtn"
-                        class="btn-gold absolute right-2 top-1/2 -translate-y-1/2 px-6 py-2 rounded-lg"
-                    >
+                    <input type="text" id="searchInput" class="search-input w-full py-4 pl-14 pr-32 rounded-xl text-white text-lg" placeholder="输入股票代码或公司名称...">
+                    <button id="searchBtn" class="btn-gold absolute right-2 top-1/2 -translate-y-1/2 px-6 py-2 rounded-lg">
                         <i class="fas fa-rocket mr-2"></i>开始分析
                     </button>
                 </div>
-                
-                <!-- 搜索结果下拉 -->
-                <div id="searchResults" class="hidden absolute w-full mt-2 rounded-xl overflow-hidden search-results z-50">
-                    <!-- 搜索结果会动态插入 -->
-                </div>
+                <div id="searchResults" class="hidden absolute w-full mt-2 rounded-xl overflow-hidden search-results z-50"></div>
             </div>
 
             <!-- 热门股票 -->
@@ -172,10 +175,7 @@ app.get('/', (c) => {
                     <span class="gold-gradient">热门企业</span>
                 </h2>
                 <div id="hotStocks" class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <!-- 热门股票卡片会动态插入 -->
-                    <div class="stock-card rounded-xl p-4 text-center">
-                        <div class="loading-dot">加载中...</div>
-                    </div>
+                    <div class="stock-card rounded-xl p-4 text-center"><div class="loading-dot">加载中...</div></div>
                 </div>
             </div>
 
@@ -186,35 +186,26 @@ app.get('/', (c) => {
                         <i class="fas fa-brain text-white text-xl"></i>
                     </div>
                     <h3 class="text-lg font-semibold mb-2 gold-text">10大Agent协同</h3>
-                    <p class="text-gray-400 text-sm">
-                        利润表、资产负债表、现金流、三表联动等多维度智能分析
-                    </p>
+                    <p class="text-gray-400 text-sm">利润表、资产负债表、现金流、三表联动等多维度智能分析</p>
                 </div>
-                
                 <div class="stock-card card-hover rounded-xl p-6">
                     <div class="w-12 h-12 rounded-full bg-gradient-to-r from-yellow-600 to-yellow-400 flex items-center justify-center mb-4">
                         <i class="fas fa-chart-bar text-white text-xl"></i>
                     </div>
                     <h3 class="text-lg font-semibold mb-2 gold-text">实时数据分析</h3>
-                    <p class="text-gray-400 text-sm">
-                        接入Tushare数据源，获取最新财务报表和市场数据
-                    </p>
+                    <p class="text-gray-400 text-sm">接入Tushare数据源，获取最新财务报表和市场数据</p>
                 </div>
-                
                 <div class="stock-card card-hover rounded-xl p-6">
                     <div class="w-12 h-12 rounded-full bg-gradient-to-r from-yellow-600 to-yellow-400 flex items-center justify-center mb-4">
                         <i class="fas fa-palette text-white text-xl"></i>
                     </div>
                     <h3 class="text-lg font-semibold mb-2 gold-text">AI漫画解读</h3>
-                    <p class="text-gray-400 text-sm">
-                        将复杂财报转化为生动有趣的漫画，让分析更易懂
-                    </p>
+                    <p class="text-gray-400 text-sm">将复杂财报转化为生动有趣的漫画，让分析更易懂</p>
                 </div>
             </div>
         </div>
     </main>
 
-    <!-- 页脚 -->
     <footer class="border-t border-gray-800 py-8">
         <div class="max-w-7xl mx-auto px-4 text-center text-gray-500 text-sm">
             <p>© 2024 Genspark 财报分析系统 | Powered by VectorEngine AI</p>
@@ -222,21 +213,179 @@ app.get('/', (c) => {
     </footer>
 
     <script>
-        // 搜索功能
+        // 全局状态
+        let currentUser = null;
+        let selectedStock = null;
+        let searchTimeout;
+        
+        // DOM 元素
         const searchInput = document.getElementById('searchInput');
         const searchResults = document.getElementById('searchResults');
         const searchBtn = document.getElementById('searchBtn');
         const hotStocksContainer = document.getElementById('hotStocks');
         
-        let searchTimeout;
-        let selectedStock = null;
+        // 认证状态管理
+        function getToken() { return localStorage.getItem('accessToken'); }
+        function setTokens(access, refresh) {
+            localStorage.setItem('accessToken', access);
+            localStorage.setItem('refreshToken', refresh);
+        }
+        function clearTokens() {
+            localStorage.removeItem('accessToken');
+            localStorage.removeItem('refreshToken');
+            localStorage.removeItem('user');
+        }
         
-        // 加载热门股票
+        // 检查登录状态
+        async function checkAuth() {
+            const token = getToken();
+            if (!token) {
+                showGuestUI();
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/auth/me', {
+                    headers: { 'Authorization': \`Bearer \${token}\` }
+                });
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentUser = data.user;
+                    localStorage.setItem('user', JSON.stringify(data.user));
+                    showUserUI(data.user);
+                } else {
+                    clearTokens();
+                    showGuestUI();
+                }
+            } catch (error) {
+                console.error('Auth check error:', error);
+                showGuestUI();
+            }
+        }
+        
+        function showGuestUI() {
+            document.getElementById('authButtons').classList.remove('hidden');
+            document.getElementById('userMenu').classList.add('hidden');
+        }
+        
+        function showUserUI(user) {
+            document.getElementById('authButtons').classList.add('hidden');
+            document.getElementById('userMenu').classList.remove('hidden');
+            document.getElementById('userName').textContent = user.name || user.email;
+        }
+        
+        // 弹窗控制
+        function showModal(id) { document.getElementById(id).classList.add('active'); }
+        function hideModal(id) {
+            document.getElementById(id).classList.remove('active');
+            document.getElementById(id.replace('Modal', 'Error'))?.classList.add('hidden');
+        }
+        function switchModal(from, to) { hideModal(from); showModal(to); }
+        function toggleDropdown() { document.getElementById('userDropdown').classList.toggle('active'); }
+        
+        // 登录
+        async function handleLogin(e) {
+            e.preventDefault();
+            const form = e.target;
+            const errorEl = document.getElementById('loginError');
+            
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        email: form.email.value,
+                        password: form.password.value
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    setTokens(data.accessToken, data.refreshToken);
+                    currentUser = data.user;
+                    localStorage.setItem('user', JSON.stringify(data.user));
+                    hideModal('loginModal');
+                    showUserUI(data.user);
+                    form.reset();
+                } else {
+                    errorEl.textContent = data.error || '登录失败';
+                    errorEl.classList.remove('hidden');
+                }
+            } catch (error) {
+                errorEl.textContent = '网络错误，请重试';
+                errorEl.classList.remove('hidden');
+            }
+        }
+        
+        // 注册
+        async function handleRegister(e) {
+            e.preventDefault();
+            const form = e.target;
+            const errorEl = document.getElementById('registerError');
+            
+            try {
+                const response = await fetch('/api/auth/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: form.name.value,
+                        email: form.email.value,
+                        password: form.password.value
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    setTokens(data.accessToken, data.refreshToken);
+                    currentUser = data.user;
+                    localStorage.setItem('user', JSON.stringify(data.user));
+                    hideModal('registerModal');
+                    showUserUI(data.user);
+                    form.reset();
+                } else {
+                    errorEl.textContent = data.error || '注册失败';
+                    errorEl.classList.remove('hidden');
+                }
+            } catch (error) {
+                errorEl.textContent = '网络错误，请重试';
+                errorEl.classList.remove('hidden');
+            }
+        }
+        
+        // 退出
+        function logout() {
+            const refreshToken = localStorage.getItem('refreshToken');
+            if (refreshToken) {
+                fetch('/api/auth/logout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ refreshToken })
+                }).catch(() => {});
+            }
+            clearTokens();
+            currentUser = null;
+            showGuestUI();
+            document.getElementById('userDropdown').classList.remove('active');
+        }
+        
+        // 点击外部关闭下拉
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.user-menu')) {
+                document.getElementById('userDropdown')?.classList.remove('active');
+            }
+            if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
+                searchResults.classList.add('hidden');
+            }
+        });
+        
+        // 热门股票
         async function loadHotStocks() {
             try {
                 const response = await fetch('/api/stock/hot');
                 const data = await response.json();
-                
                 if (data.success) {
                     hotStocksContainer.innerHTML = data.data.map(stock => \`
                         <div class="stock-card rounded-xl p-4 cursor-pointer" onclick="selectStock('\${stock.code}', '\${stock.name}')">
@@ -257,19 +406,13 @@ app.get('/', (c) => {
                 searchResults.classList.add('hidden');
                 return;
             }
-            
             try {
                 const response = await fetch(\`/api/stock/search?q=\${encodeURIComponent(keyword)}\`);
                 const data = await response.json();
-                
                 if (data.success && data.results.length > 0) {
                     searchResults.innerHTML = data.results.map(stock => \`
-                        <div class="p-4 hover:bg-white/10 cursor-pointer flex items-center justify-between"
-                             onclick="selectStock('\${stock.code}', '\${stock.name}')">
-                            <div>
-                                <div class="font-semibold">\${stock.name}</div>
-                                <div class="text-sm text-gray-400">\${stock.code}</div>
-                            </div>
+                        <div class="p-4 hover:bg-white/10 cursor-pointer flex items-center justify-between" onclick="selectStock('\${stock.code}', '\${stock.name}')">
+                            <div><div class="font-semibold">\${stock.name}</div><div class="text-sm text-gray-400">\${stock.code}</div></div>
                             <div class="text-xs text-gray-500">\${stock.industry || ''}</div>
                         </div>
                     \`).join('');
@@ -283,51 +426,30 @@ app.get('/', (c) => {
             }
         }
         
-        // 选择股票
         function selectStock(code, name) {
             selectedStock = { code, name };
             searchInput.value = \`\${name} (\${code})\`;
             searchResults.classList.add('hidden');
         }
         
-        // 开始分析
-        async function startAnalysis() {
-            if (!selectedStock) {
-                alert('请先选择一个股票');
-                return;
-            }
-            
-            // 跳转到分析页面
+        function startAnalysis() {
+            if (!selectedStock) { alert('请先选择一个股票'); return; }
             window.location.href = \`/analysis?code=\${selectedStock.code}&name=\${encodeURIComponent(selectedStock.name)}\`;
         }
         
-        // 事件监听
+        // 事件绑定
         searchInput.addEventListener('input', (e) => {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => searchStocks(e.target.value), 300);
         });
-        
         searchInput.addEventListener('focus', () => {
-            if (searchInput.value.length >= 2) {
-                searchResults.classList.remove('hidden');
-            }
+            if (searchInput.value.length >= 2) searchResults.classList.remove('hidden');
         });
-        
-        document.addEventListener('click', (e) => {
-            if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
-                searchResults.classList.add('hidden');
-            }
-        });
-        
         searchBtn.addEventListener('click', startAnalysis);
-        
-        searchInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                startAnalysis();
-            }
-        });
+        searchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') startAnalysis(); });
         
         // 初始化
+        checkAuth();
         loadHotStocks();
     </script>
 </body>
@@ -351,12 +473,21 @@ app.get('/analysis', (c) => {
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
         body { font-family: 'Noto Sans SC', sans-serif; background: #0a0a0a; min-height: 100vh; }
         .gold-text { color: #d4af37; }
-        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
         .card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(212, 175, 55, 0.2); }
         .progress-bar { background: linear-gradient(90deg, #d4af37 0%, #f5d17e 100%); }
         .agent-item.completed { border-color: #22c55e; }
         .agent-item.processing { border-color: #d4af37; animation: pulse 1.5s infinite; }
         @keyframes pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+        .btn-gold { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%); color: #0a0a0a; font-weight: 600; }
+        .btn-gold:hover { transform: scale(1.02); box-shadow: 0 5px 20px rgba(212, 175, 55, 0.4); }
+        .btn-outline { border: 1px solid rgba(212, 175, 55, 0.5); color: #d4af37; }
+        .btn-outline:hover { background: rgba(212, 175, 55, 0.1); }
+        .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 100; }
+        .modal.active { display: flex; align-items: center; justify-content: center; }
+        .comic-panel { background: #1a1a2e; border: 2px solid #d4af37; border-radius: 12px; }
+        .loading-spinner { border: 3px solid rgba(212, 175, 55, 0.2); border-top-color: #d4af37; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
     </style>
 </head>
 <body class="text-white">
@@ -366,6 +497,11 @@ app.get('/analysis', (c) => {
                 <i class="fas fa-chart-line text-2xl gold-text"></i>
                 <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
             </a>
+            <div class="flex items-center space-x-4">
+                <button id="favoriteBtn" class="btn-outline px-4 py-2 rounded-lg hidden">
+                    <i class="far fa-heart mr-2"></i>收藏
+                </button>
+            </div>
         </div>
     </nav>
 
@@ -373,7 +509,7 @@ app.get('/analysis', (c) => {
         <div class="max-w-6xl mx-auto">
             <!-- 公司信息头部 -->
             <div class="card rounded-xl p-6 mb-8">
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between flex-wrap gap-4">
                     <div>
                         <h1 id="companyName" class="text-3xl font-bold gold-gradient">加载中...</h1>
                         <p id="companyCode" class="text-gray-400 mt-1"></p>
@@ -397,7 +533,7 @@ app.get('/analysis', (c) => {
             </div>
 
             <!-- Agent执行状态 -->
-            <div class="grid md:grid-cols-5 gap-4 mb-8" id="agentStatus">
+            <div class="grid grid-cols-5 gap-3 mb-8" id="agentStatus">
                 <div class="agent-item card rounded-lg p-3 text-center border-2 border-gray-700">
                     <i class="fas fa-clipboard-list gold-text mb-2"></i>
                     <div class="text-xs text-gray-400">分析规划</div>
@@ -442,6 +578,19 @@ app.get('/analysis', (c) => {
 
             <!-- 分析结果区域 -->
             <div id="analysisResults" class="hidden">
+                <!-- 操作按钮 -->
+                <div id="actionButtons" class="flex gap-4 mb-6 flex-wrap">
+                    <button id="exportPdfBtn" class="btn-gold px-6 py-3 rounded-lg flex items-center">
+                        <i class="fas fa-file-pdf mr-2"></i>导出 PDF 报告
+                    </button>
+                    <button id="generateComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center">
+                        <i class="fas fa-palette mr-2"></i>生成 AI 漫画
+                    </button>
+                    <button id="viewComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center hidden">
+                        <i class="fas fa-images mr-2"></i>查看漫画
+                    </button>
+                </div>
+
                 <!-- 投资建议摘要 -->
                 <div id="summaryCard" class="card rounded-xl p-6 mb-8">
                     <h2 class="text-xl font-bold gold-text mb-4">
@@ -478,9 +627,30 @@ app.get('/analysis', (c) => {
                         <!-- 动态填充 -->
                     </ul>
                 </div>
+
+                <!-- 漫画展示区域 -->
+                <div id="comicSection" class="card rounded-xl p-6 mt-6 hidden">
+                    <h3 class="text-lg font-semibold gold-text mb-4">
+                        <i class="fas fa-palette mr-2"></i>AI 漫画解读
+                    </h3>
+                    <div id="comicContent" class="grid md:grid-cols-2 gap-4">
+                        <!-- 漫画面板动态填充 -->
+                    </div>
+                    <div id="comicSummary" class="mt-4 text-gray-400 text-sm italic"></div>
+                </div>
             </div>
         </div>
     </main>
+
+    <!-- 漫画生成中弹窗 -->
+    <div id="comicModal" class="modal">
+        <div class="card rounded-xl p-8 max-w-md mx-4 text-center">
+            <div class="loading-spinner mx-auto mb-4"></div>
+            <h3 class="text-lg font-semibold gold-text mb-2">AI 漫画生成中</h3>
+            <p class="text-gray-400 text-sm">正在将财报分析转化为有趣的漫画形式...</p>
+            <p class="text-gray-500 text-xs mt-2">预计需要 30-60 秒</p>
+        </div>
+    </div>
 
     <script>
         // 获取URL参数
@@ -492,6 +662,10 @@ app.get('/analysis', (c) => {
             window.location.href = '/';
         }
         
+        // 全局状态
+        let currentReportId = null;
+        let currentReport = null;
+        
         // 显示公司信息
         document.getElementById('companyName').textContent = name || code;
         document.getElementById('companyCode').textContent = code;
@@ -499,12 +673,28 @@ app.get('/analysis', (c) => {
         // Agent名称映射
         const agentNames = ['PLANNING', 'PROFITABILITY', 'BALANCE_SHEET', 'CASH_FLOW', 'EARNINGS_QUALITY', 'RISK', 'BUSINESS_INSIGHT', 'BUSINESS_MODEL', 'FORECAST', 'FINAL_CONCLUSION'];
         
+        // 获取认证令牌
+        function getAuthToken() {
+            return localStorage.getItem('accessToken');
+        }
+        
+        // 获取认证请求头
+        function getAuthHeaders() {
+            const token = getAuthToken();
+            return token ? { 'Authorization': \`Bearer \${token}\` } : {};
+        }
+        
         // 开始分析
         async function startAnalysis() {
             try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...getAuthHeaders()
+                };
+                
                 const response = await fetch('/api/analyze/start', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({
                         companyCode: code,
                         companyName: name,
@@ -519,6 +709,7 @@ app.get('/analysis', (c) => {
                 const data = await response.json();
                 
                 if (data.success) {
+                    currentReportId = data.reportId;
                     // 开始监听进度
                     pollStatus(data.reportId);
                 } else {
@@ -537,6 +728,7 @@ app.get('/analysis', (c) => {
                 
                 if (data.success) {
                     const report = data.report;
+                    currentReport = report;
                     
                     // 更新进度
                     const progress = report.progress || {};
@@ -561,6 +753,7 @@ app.get('/analysis', (c) => {
                             <div class="text-lg text-green-500 font-semibold">已完成</div>
                         \`;
                         displayResults(report);
+                        document.getElementById('favoriteBtn').classList.remove('hidden');
                     } else if (report.status === 'failed') {
                         document.getElementById('analysisStatus').innerHTML = \`
                             <div class="text-sm text-gray-400">分析状态</div>
@@ -599,7 +792,7 @@ app.get('/analysis', (c) => {
                     <div class="text-xs text-gray-400 mt-1">适合投资者</div>
                 </div>
                 <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-lg font-semibold">\${conclusion.investmentValue?.valuationAssessment || '--'}</div>
+                    <div class="text-lg font-semibold">\${formatValuation(conclusion.investmentValue?.valuationAssessment)}</div>
                     <div class="text-xs text-gray-400 mt-1">估值评估</div>
                 </div>
             \`;
@@ -615,9 +808,9 @@ app.get('/analysis', (c) => {
             // 风险评估
             const risk = report.riskResult || {};
             document.getElementById('riskContent').innerHTML = \`
-                <div class="mb-2"><span class="gold-text">负债风险:</span> \${risk.debtRisk?.level || '--'}</div>
-                <div class="mb-2"><span class="gold-text">流动性风险:</span> \${risk.liquidityRisk?.level || '--'}</div>
-                <div class="mb-2"><span class="gold-text">运营风险:</span> \${risk.operationalRisk?.level || '--'}</div>
+                <div class="mb-2"><span class="gold-text">负债风险:</span> \${formatRiskLevel(risk.debtRisk?.level)}</div>
+                <div class="mb-2"><span class="gold-text">流动性风险:</span> \${formatRiskLevel(risk.liquidityRisk?.level)}</div>
+                <div class="mb-2"><span class="gold-text">运营风险:</span> \${formatRiskLevel(risk.operationalRisk?.level)}</div>
                 <p class="mt-3">\${risk.debtRisk?.analysis || ''}</p>
             \`;
             
@@ -626,8 +819,142 @@ app.get('/analysis', (c) => {
             document.getElementById('keyTakeawaysList').innerHTML = keyTakeaways.map(item => 
                 \`<li class="flex items-start"><i class="fas fa-check-circle gold-text mr-2 mt-1"></i><span>\${item}</span></li>\`
             ).join('');
+            
+            // 检查是否已有漫画
+            if (report.comicStatus === 'completed') {
+                loadComic();
+            }
         }
         
+        // 导出 PDF
+        async function exportPDF() {
+            if (!currentReportId) {
+                alert('请等待分析完成');
+                return;
+            }
+            
+            // 打开新窗口显示 PDF 报告
+            window.open(\`/api/reports/\${currentReportId}/pdf\`, '_blank');
+        }
+        
+        // 生成漫画
+        async function generateComic() {
+            if (!currentReportId) {
+                alert('请等待分析完成');
+                return;
+            }
+            
+            // 显示加载弹窗
+            document.getElementById('comicModal').classList.add('active');
+            
+            try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...getAuthHeaders()
+                };
+                
+                const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ style: 'modern', panelCount: 4 })
+                });
+                
+                const data = await response.json();
+                
+                document.getElementById('comicModal').classList.remove('active');
+                
+                if (data.success) {
+                    displayComic(data.comic);
+                } else {
+                    // 尝试文字版漫画
+                    generateComicText();
+                }
+            } catch (error) {
+                console.error('Generate comic error:', error);
+                document.getElementById('comicModal').classList.remove('active');
+                generateComicText();
+            }
+        }
+        
+        // 生成文字版漫画
+        async function generateComicText() {
+            try {
+                const response = await fetch(\`/api/reports/\${currentReportId}/comic-text\`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    displayComicText(data.comicText);
+                } else {
+                    alert('漫画生成失败: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Generate comic text error:', error);
+                alert('漫画生成失败，请稍后重试');
+            }
+        }
+        
+        // 加载已有漫画
+        async function loadComic() {
+            try {
+                const response = await fetch(\`/api/reports/\${currentReportId}/comic\`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    displayComic(data.comic);
+                    document.getElementById('viewComicBtn').classList.remove('hidden');
+                    document.getElementById('generateComicBtn').classList.add('hidden');
+                }
+            } catch (error) {
+                console.error('Load comic error:', error);
+            }
+        }
+        
+        // 显示漫画
+        function displayComic(comic) {
+            const comicSection = document.getElementById('comicSection');
+            const comicContent = document.getElementById('comicContent');
+            const comicSummary = document.getElementById('comicSummary');
+            
+            comicSection.classList.remove('hidden');
+            
+            const panels = comic.panels || [];
+            comicContent.innerHTML = panels.map((panel, index) => \`
+                <div class="comic-panel p-4">
+                    <div class="text-xs text-gray-500 mb-2">第 \${index + 1} 格</div>
+                    \${panel.imageUrl ? \`<img src="\${panel.imageUrl}" alt="漫画面板" class="w-full rounded-lg mb-3">\` : ''}
+                    <div class="text-sm text-gray-300">\${panel.caption || ''}</div>
+                    \${panel.dialogue ? \`<div class="text-sm gold-text mt-2 italic">"\${panel.dialogue}"</div>\` : ''}
+                </div>
+            \`).join('');
+            
+            comicSummary.textContent = comic.summary || '';
+            
+            document.getElementById('viewComicBtn').classList.remove('hidden');
+            document.getElementById('generateComicBtn').classList.add('hidden');
+        }
+        
+        // 显示文字版漫画
+        function displayComicText(text) {
+            const comicSection = document.getElementById('comicSection');
+            const comicContent = document.getElementById('comicContent');
+            const comicSummary = document.getElementById('comicSummary');
+            
+            comicSection.classList.remove('hidden');
+            
+            comicContent.innerHTML = \`
+                <div class="col-span-2 comic-panel p-6">
+                    <pre class="whitespace-pre-wrap text-gray-300 text-sm leading-relaxed">\${text}</pre>
+                </div>
+            \`;
+            
+            comicSummary.textContent = '文字版漫画解读';
+        }
+        
+        // 辅助函数
         function getScoreColor(score) {
             if (score >= 80) return 'text-green-500';
             if (score >= 60) return 'text-yellow-500';
@@ -651,8 +978,315 @@ app.get('/analysis', (c) => {
             return map[type] || '--';
         }
         
+        function formatValuation(val) {
+            const map = { undervalued: '低估', fair: '合理', overvalued: '高估' };
+            return map[val] || '--';
+        }
+        
+        function formatRiskLevel(level) {
+            const map = { low: '低', moderate: '中等', high: '高', critical: '严重' };
+            return map[level] || '--';
+        }
+        
+        // 事件绑定
+        document.getElementById('exportPdfBtn').addEventListener('click', exportPDF);
+        document.getElementById('generateComicBtn').addEventListener('click', generateComic);
+        document.getElementById('viewComicBtn').addEventListener('click', () => {
+            document.getElementById('comicSection').scrollIntoView({ behavior: 'smooth' });
+        });
+        
         // 启动分析
         startAnalysis();
+    </script>
+</body>
+</html>
+  `);
+});
+
+// ============ 我的报告页面 ============
+app.get('/my-reports', (c) => {
+  return c.html(`
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的报告 - Genspark 财报分析</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans SC', sans-serif; background: #0a0a0a; min-height: 100vh; }
+        .gold-text { color: #d4af37; }
+        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        .card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(212, 175, 55, 0.2); }
+        .btn-gold { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%); color: #0a0a0a; font-weight: 600; }
+        .btn-outline { border: 1px solid rgba(212, 175, 55, 0.5); color: #d4af37; }
+    </style>
+</head>
+<body class="text-white">
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-black/80 backdrop-blur-md border-b border-gray-800">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+            <a href="/" class="flex items-center space-x-3">
+                <i class="fas fa-chart-line text-2xl gold-text"></i>
+                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+            </a>
+            <div class="flex items-center space-x-6">
+                <a href="/" class="text-gray-400 hover:text-white">首页</a>
+                <a href="/my-reports" class="gold-text">我的报告</a>
+                <a href="/favorites" class="text-gray-400 hover:text-white">我的收藏</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="pt-24 pb-16 px-4">
+        <div class="max-w-5xl mx-auto">
+            <h1 class="text-3xl font-bold gold-gradient mb-8"><i class="fas fa-file-alt mr-3"></i>我的报告</h1>
+            
+            <div id="needLogin" class="card rounded-xl p-8 text-center hidden">
+                <i class="fas fa-lock text-4xl gold-text mb-4"></i>
+                <p class="text-gray-400 mb-4">请先登录查看您的报告</p>
+                <a href="/" class="btn-gold px-6 py-3 rounded-lg inline-block">返回首页登录</a>
+            </div>
+            
+            <div id="reportsList" class="space-y-4">
+                <div class="card rounded-xl p-6 text-center text-gray-400">加载中...</div>
+            </div>
+            
+            <div id="emptyState" class="card rounded-xl p-8 text-center hidden">
+                <i class="fas fa-chart-pie text-4xl gold-text mb-4"></i>
+                <p class="text-gray-400 mb-4">还没有分析报告</p>
+                <a href="/" class="btn-gold px-6 py-3 rounded-lg inline-block">开始分析</a>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        async function loadReports() {
+            const token = localStorage.getItem('accessToken');
+            if (!token) {
+                document.getElementById('needLogin').classList.remove('hidden');
+                document.getElementById('reportsList').classList.add('hidden');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/reports/my', {
+                    headers: { 'Authorization': \`Bearer \${token}\` }
+                });
+                const data = await response.json();
+                
+                if (!data.success) {
+                    if (response.status === 401) {
+                        document.getElementById('needLogin').classList.remove('hidden');
+                        document.getElementById('reportsList').classList.add('hidden');
+                        return;
+                    }
+                    throw new Error(data.error);
+                }
+                
+                if (data.data.length === 0) {
+                    document.getElementById('emptyState').classList.remove('hidden');
+                    document.getElementById('reportsList').classList.add('hidden');
+                    return;
+                }
+                
+                document.getElementById('reportsList').innerHTML = data.data.map(report => \`
+                    <div class="card rounded-xl p-6 hover:border-yellow-500 transition cursor-pointer" onclick="viewReport(\${report.id}, '\${report.company_code}', '\${report.company_name}')">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <div class="text-xl font-semibold gold-text">\${report.company_name}</div>
+                                <div class="text-sm text-gray-400">\${report.company_code} | \${report.report_type === 'annual' ? '年报' : '季报'}</div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-2xl font-bold \${getScoreColor(report.score)}">\${report.score || '--'}</div>
+                                <div class="text-xs text-gray-500">\${formatDate(report.created_at)}</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 mt-4">
+                            <span class="px-2 py-1 rounded text-xs \${getStatusClass(report.status)}">\${formatStatus(report.status)}</span>
+                            \${report.recommendation ? \`<span class="px-2 py-1 rounded text-xs \${getRecClass(report.recommendation)}">\${formatRec(report.recommendation)}</span>\` : ''}
+                        </div>
+                    </div>
+                \`).join('');
+            } catch (error) {
+                document.getElementById('reportsList').innerHTML = '<div class="card rounded-xl p-6 text-center text-red-400">加载失败: ' + error.message + '</div>';
+            }
+        }
+        
+        function viewReport(id, code, name) {
+            window.location.href = \`/analysis?code=\${code}&name=\${encodeURIComponent(name)}&reportId=\${id}\`;
+        }
+        
+        function getScoreColor(score) {
+            if (!score) return 'text-gray-400';
+            if (score >= 80) return 'text-green-500';
+            if (score >= 60) return 'text-yellow-500';
+            return 'text-red-500';
+        }
+        
+        function getStatusClass(status) {
+            if (status === 'completed') return 'bg-green-500/20 text-green-400';
+            if (status === 'processing') return 'bg-yellow-500/20 text-yellow-400';
+            return 'bg-red-500/20 text-red-400';
+        }
+        
+        function formatStatus(status) {
+            const map = { completed: '已完成', processing: '分析中', failed: '失败', pending: '等待中' };
+            return map[status] || status;
+        }
+        
+        function getRecClass(rec) {
+            if (rec === 'strong_buy' || rec === 'buy') return 'bg-green-500/20 text-green-400';
+            if (rec === 'hold') return 'bg-yellow-500/20 text-yellow-400';
+            return 'bg-red-500/20 text-red-400';
+        }
+        
+        function formatRec(rec) {
+            const map = { strong_buy: '强烈买入', buy: '买入', hold: '持有', sell: '卖出', strong_sell: '强烈卖出' };
+            return map[rec] || rec;
+        }
+        
+        function formatDate(date) {
+            return new Date(date).toLocaleDateString('zh-CN');
+        }
+        
+        loadReports();
+    </script>
+</body>
+</html>
+  `);
+});
+
+// ============ 我的收藏页面 ============
+app.get('/favorites', (c) => {
+  return c.html(`
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的收藏 - Genspark 财报分析</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans SC', sans-serif; background: #0a0a0a; min-height: 100vh; }
+        .gold-text { color: #d4af37; }
+        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        .card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(212, 175, 55, 0.2); transition: all 0.3s; }
+        .card:hover { border-color: #d4af37; }
+        .btn-gold { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%); color: #0a0a0a; font-weight: 600; }
+    </style>
+</head>
+<body class="text-white">
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-black/80 backdrop-blur-md border-b border-gray-800">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+            <a href="/" class="flex items-center space-x-3">
+                <i class="fas fa-chart-line text-2xl gold-text"></i>
+                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+            </a>
+            <div class="flex items-center space-x-6">
+                <a href="/" class="text-gray-400 hover:text-white">首页</a>
+                <a href="/my-reports" class="text-gray-400 hover:text-white">我的报告</a>
+                <a href="/favorites" class="gold-text">我的收藏</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="pt-24 pb-16 px-4">
+        <div class="max-w-5xl mx-auto">
+            <h1 class="text-3xl font-bold gold-gradient mb-8"><i class="fas fa-heart mr-3"></i>我的收藏</h1>
+            
+            <div id="needLogin" class="card rounded-xl p-8 text-center hidden">
+                <i class="fas fa-lock text-4xl gold-text mb-4"></i>
+                <p class="text-gray-400 mb-4">请先登录查看收藏</p>
+                <a href="/" class="btn-gold px-6 py-3 rounded-lg inline-block">返回首页登录</a>
+            </div>
+            
+            <div id="favoritesList" class="grid md:grid-cols-2 gap-4">
+                <div class="card rounded-xl p-6 text-center text-gray-400">加载中...</div>
+            </div>
+            
+            <div id="emptyState" class="card rounded-xl p-8 text-center hidden">
+                <i class="fas fa-star text-4xl gold-text mb-4"></i>
+                <p class="text-gray-400 mb-4">还没有收藏任何股票</p>
+                <a href="/" class="btn-gold px-6 py-3 rounded-lg inline-block">去收藏</a>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        async function loadFavorites() {
+            const token = localStorage.getItem('accessToken');
+            if (!token) {
+                document.getElementById('needLogin').classList.remove('hidden');
+                document.getElementById('favoritesList').classList.add('hidden');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/favorites', {
+                    headers: { 'Authorization': \`Bearer \${token}\` }
+                });
+                const data = await response.json();
+                
+                if (!data.success) {
+                    if (response.status === 401) {
+                        document.getElementById('needLogin').classList.remove('hidden');
+                        document.getElementById('favoritesList').classList.add('hidden');
+                        return;
+                    }
+                    throw new Error(data.error);
+                }
+                
+                if (data.data.length === 0) {
+                    document.getElementById('emptyState').classList.remove('hidden');
+                    document.getElementById('favoritesList').classList.add('hidden');
+                    return;
+                }
+                
+                document.getElementById('favoritesList').innerHTML = data.data.map(fav => \`
+                    <div class="card rounded-xl p-6">
+                        <div class="flex items-start justify-between">
+                            <div class="cursor-pointer" onclick="goAnalysis('\${fav.stock_code}', '\${fav.stock_name}')">
+                                <div class="text-xl font-semibold gold-text">\${fav.stock_name}</div>
+                                <div class="text-sm text-gray-400">\${fav.stock_code}</div>
+                                <div class="text-xs text-gray-500 mt-1">\${fav.industry || ''} | \${fav.market || ''}</div>
+                            </div>
+                            <button onclick="removeFavorite('\${fav.stock_code}')" class="text-gray-500 hover:text-red-400 p-2">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                        \${fav.notes ? \`<div class="mt-3 text-sm text-gray-400 bg-gray-800/50 rounded p-2"><i class="fas fa-sticky-note mr-2"></i>\${fav.notes}</div>\` : ''}
+                        <div class="mt-3 flex gap-2">
+                            <button onclick="goAnalysis('\${fav.stock_code}', '\${fav.stock_name}')" class="btn-gold px-4 py-2 rounded text-sm">开始分析</button>
+                        </div>
+                    </div>
+                \`).join('');
+            } catch (error) {
+                document.getElementById('favoritesList').innerHTML = '<div class="card rounded-xl p-6 text-center text-red-400 col-span-2">加载失败: ' + error.message + '</div>';
+            }
+        }
+        
+        function goAnalysis(code, name) {
+            window.location.href = \`/analysis?code=\${code}&name=\${encodeURIComponent(name)}\`;
+        }
+        
+        async function removeFavorite(code) {
+            if (!confirm('确定要移除收藏吗？')) return;
+            
+            const token = localStorage.getItem('accessToken');
+            try {
+                await fetch(\`/api/favorites/\${code}\`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': \`Bearer \${token}\` }
+                });
+                loadFavorites();
+            } catch (error) {
+                alert('移除失败');
+            }
+        }
+        
+        loadFavorites();
     </script>
 </body>
 </html>
