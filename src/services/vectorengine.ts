@@ -34,11 +34,12 @@ export interface ChatResponse {
   };
 }
 
-// 模型配置
+// 模型配置 - 使用 VectorEngine 支持的 Gemini 模型
 export const MODELS = {
-  GPT51: 'gpt-5.1',                      // 财报分析主模型
-  GEMINI: 'gemini-flash-pro-preview',    // Nano Banana 漫画生成
-  GPT4O: 'gpt-4o',                        // 通用对话
+  GPT51: 'gemini-2.5-flash',              // 财报分析主模型（Gemini 2.5 Flash）
+  GEMINI: 'gemini-2.0-flash-001',         // Gemini Flash 模型
+  GPT4O: 'gemini-2.5-flash',              // 通用对话（映射到Gemini）
+  THINKING: 'gemini-2.5-pro-thinking',    // 深度思考模型
 } as const;
 
 export class VectorEngineService {

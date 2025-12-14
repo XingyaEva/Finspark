@@ -313,46 +313,88 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
       reportId = Date.now();
     }
 
-    // 创建编排器并开始分析
+    // 保存缓存和服务引用供 waitUntil 使用
+    const cache = c.env.CACHE;
+    const currentReportsService = reportsService;
+
+    // 创建编排器并开始分析 - 带进度回调
     const orchestrator = createOrchestrator({
       vectorEngine,
       tushare,
+      onProgress: async (progress) => {
+        // 实时更新进度到 KV/D1
+        if (currentReportsService) {
+          await currentReportsService.updateProgress(reportId, progress);
+          // 更新数据库状态为 processing
+          if (progress.percentage > 0 && progress.percentage < 100) {
+            await currentReportsService.updateStatus(reportId, 'processing');
+          }
+        } else {
+          await cache.put(
+            `analysis:${reportId}`,
+            JSON.stringify({
+              companyCode: body.companyCode,
+              companyName,
+              status: 'processing',
+              progress,
+            }),
+            { expirationTtl: 3600 }
+          );
+        }
+      },
     });
 
-    // 异步执行分析（后台运行）
-    const analysisPromise = orchestrator.analyze({
-      companyCode: body.companyCode,
-      companyName,
-      reportType: body.reportType || 'annual',
-      reportPeriod: body.reportPeriod,
-      includeBusinessModel: body.options?.includeBusinessModel ?? false,
-      includeForecast: body.options?.includeForecast ?? true,
-    });
+    // 使用 waitUntil 确保异步分析任务在响应返回后继续执行
+    // 这是 Cloudflare Workers 中处理后台任务的正确方式
+    const analysisTask = (async () => {
+      try {
+        // 更新状态为处理中
+        if (currentReportsService) {
+          await currentReportsService.updateStatus(reportId, 'processing');
+        }
 
-    // 存储分析结果
-    analysisPromise.then(async (result) => {
-      if (reportsService) {
-        // 保存到 D1 数据库
-        await reportsService.saveResult(reportId, result);
-      } else {
-        // 降级：保存到 KV
-        await c.env.CACHE.put(
-          `analysis:${reportId}`,
-          JSON.stringify({ ...result, status: 'completed' }),
-          { expirationTtl: 3600 }
-        );
+        // 执行分析
+        const result = await orchestrator.analyze({
+          companyCode: body.companyCode,
+          companyName: companyName!,
+          reportType: body.reportType || 'annual',
+          reportPeriod: body.reportPeriod,
+          includeBusinessModel: body.options?.includeBusinessModel ?? false,
+          includeForecast: body.options?.includeForecast ?? true,
+        });
+
+        // 保存结果
+        if (currentReportsService) {
+          await currentReportsService.saveResult(reportId, result);
+        } else {
+          await cache.put(
+            `analysis:${reportId}`,
+            JSON.stringify({ ...result, status: 'completed' }),
+            { expirationTtl: 3600 }
+          );
+        }
+        
+        console.log(`Analysis completed for report ${reportId}`);
+      } catch (error) {
+        console.error(`Analysis failed for report ${reportId}:`, error);
+        
+        const errorMessage = error instanceof Error ? error.message : '分析过程出错';
+        
+        if (currentReportsService) {
+          await currentReportsService.markFailed(reportId, errorMessage);
+        } else {
+          await cache.put(
+            `analysis:${reportId}`,
+            JSON.stringify({ status: 'failed', error: errorMessage }),
+            { expirationTtl: 3600 }
+          );
+        }
       }
-    }).catch(async (error) => {
-      if (reportsService) {
-        await reportsService.markFailed(reportId, error.message);
-      } else {
-        await c.env.CACHE.put(
-          `analysis:${reportId}`,
-          JSON.stringify({ status: 'failed', error: error.message }),
-          { expirationTtl: 3600 }
-        );
-      }
-    });
+    })();
+
+    // 使用 executionCtx.waitUntil 保持分析任务运行
+    // 即使 HTTP 响应已返回，任务也会继续执行
+    c.executionCtx.waitUntil(analysisTask);
 
     // 初始化状态（仅 KV 模式需要）
     if (!reportsService) {
