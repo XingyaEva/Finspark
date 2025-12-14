@@ -1,21 +1,201 @@
-```txt
+# Genspark 财报分析系统
+
+## 项目概览
+- **名称**: Genspark Financial Analysis System
+- **目标**: 基于多Agent协同架构的智能财报分析平台
+- **特点**: 10大Agent并行/串行混合编排，深度解读企业财务健康状况
+
+## 在线预览
+- **预览URL**: https://3000-izw10rshq3gbc8cfot9vd-82b888ba.sandbox.novita.ai
+
+## 系统架构
+
+### Multi-Agent 协同架构
+```
+Financial Analysis Orchestrator
+│ 
+├── Phase 1: 并行执行 (Promise.all)
+│   ├── Profitability Agent (利润表分析)
+│   ├── Balance Sheet Agent (资产负债表分析)
+│   └── Cash Flow Agent (现金流量表分析)
+│ 
+├── Phase 2: 依赖执行
+│   ├── Earnings Quality Agent (三表联动分析)
+│   ├── Risk & Leverage Agent (风险评估)
+│   └── Business Insight Agent (业务映射)
+│ 
+├── Phase 3: 可选执行
+│   ├── Business Model Agent (商业模式分析)
+│   └── Forecast Agent (业绩预测)
+│ 
+└── Final Phase: 汇总
+    └── Final Investment Conclusion Agent (投资结论)
+```
+
+### 编排策略
+- **DAG混合编排**: 结合并行、串行和条件分支
+- **Phase 1**: 三表分析并行执行（约15秒）
+- **Phase 2**: 依赖Phase 1结果，部分可并行
+- **Phase 3**: 按需执行深度分析
+- **Final**: 整合所有结果生成投资结论
+
+## 技术栈
+
+| 层级 | 技术选型 |
+|------|----------|
+| 前端 | 原生JS + TailwindCSS + Chart.js |
+| 后端 | Hono + TypeScript |
+| 部署 | Cloudflare Pages |
+| 缓存 | Cloudflare KV |
+| AI模型 | VectorEngine API (GPT-5.1) |
+| 股票数据 | Tushare Pro API |
+
+## API 接口
+
+### 股票相关
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/stock/search?q=` | GET | 搜索股票 |
+| `/api/stock/basic/:code` | GET | 股票基本信息 |
+| `/api/stock/daily/:code` | GET | 日线数据 |
+| `/api/stock/financial/:code/:type` | GET | 财务数据 |
+| `/api/stock/hot` | GET | 热门股票 |
+
+### 分析相关
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/analyze/start` | POST | 开始分析 |
+| `/api/analyze/status/:id` | GET | 查询状态 |
+| `/api/analyze/result/:id` | GET | 获取结果 |
+| `/api/analyze/stream/:id` | GET | 流式进度(SSE) |
+
+### 健康检查
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/health` | GET | 服务健康状态 |
+
+## 数据模型
+
+### 分析报告结构
+```typescript
+interface AnalysisReport {
+  companyCode: string;
+  companyName: string;
+  reportType: 'quarterly' | 'annual';
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  planningResult?: PlanningResult;
+  profitabilityResult?: ProfitabilityResult;
+  balanceSheetResult?: BalanceSheetResult;
+  cashFlowResult?: CashFlowResult;
+  earningsQualityResult?: EarningsQualityResult;
+  riskResult?: RiskResult;
+  businessInsightResult?: BusinessInsightResult;
+  businessModelResult?: BusinessModelResult;
+  forecastResult?: ForecastResult;
+  finalConclusion?: FinalConclusionResult;
+}
+```
+
+## Tushare 缓存策略
+
+| 数据类型 | 缓存TTL | Key格式 |
+|----------|---------|---------|
+| 股票基本信息 | 7天 | `stock:basic:{code}` |
+| 历史日线 | 30天 | `stock:daily:{code}:{date}` |
+| 当日数据 | 5分钟 | `stock:realtime:{code}` |
+| 财务报表 | 24小时 | `finance:{code}:{type}:{period}` |
+
+### 频率限制
+- 令牌桶算法：容量50，补充率0.8/秒
+- 适配Tushare 120积分限制（50次/分钟）
+
+## 本地开发
+
+```bash
+# 安装依赖
 npm install
-npm run dev
+
+# 构建
+npm run build
+
+# 启动开发服务器
+pm2 start ecosystem.config.cjs
+
+# 查看日志
+pm2 logs --nostream
+
+# 停止服务
+pm2 delete all
 ```
 
-```txt
-npm run deploy
+## 环境变量
+
+在 `.dev.vars` 文件中配置：
+```
+VECTORENGINE_API_KEY=your-api-key
+TUSHARE_TOKEN=your-tushare-token
+JWT_SECRET=your-jwt-secret
 ```
 
-[For generating/synchronizing types based on your Worker configuration run](https://developers.cloudflare.com/workers/wrangler/commands/#types):
+## 部署
 
-```txt
-npm run cf-typegen
+```bash
+# 构建并部署到Cloudflare Pages
+npm run deploy:prod
+
+# 设置生产环境密钥
+wrangler pages secret put VECTORENGINE_API_KEY
+wrangler pages secret put TUSHARE_TOKEN
+wrangler pages secret put JWT_SECRET
 ```
 
-Pass the `CloudflareBindings` as generics when instantiation `Hono`:
+## 开发进度
 
-```ts
-// src/index.ts
-const app = new Hono<{ Bindings: CloudflareBindings }>()
+### 已完成
+- [x] 项目基础架构搭建
+- [x] Multi-Agent编排器设计与实现
+- [x] VectorEngine API封装
+- [x] Tushare API封装及缓存策略
+- [x] 前端首页（黑金风格）
+- [x] 前端分析页面
+- [x] API路由实现
+- [x] 类型定义完善
+
+### 待完成
+- [ ] 用户认证系统
+- [ ] D1数据库集成
+- [ ] 分析报告持久化
+- [ ] AI漫画生成功能
+- [ ] PDF报告导出
+- [ ] 用户收藏功能
+
+## 项目结构
+
 ```
+webapp/
+├── src/
+│   ├── agents/           # Agent系统
+│   │   ├── orchestrator.ts  # 编排器
+│   │   └── prompts.ts       # Agent提示词
+│   ├── services/         # 服务层
+│   │   ├── vectorengine.ts  # AI API
+│   │   └── tushare.ts       # 股票数据
+│   ├── routes/           # API路由
+│   │   └── api.ts
+│   ├── types/            # TypeScript类型
+│   │   └── index.ts
+│   └── index.tsx         # 主入口
+├── docs/
+│   └── TECHNICAL_DESIGN.md  # 技术设计文档
+├── public/               # 静态资源
+├── ecosystem.config.cjs  # PM2配置
+├── wrangler.jsonc        # Cloudflare配置
+└── package.json
+```
+
+## 许可证
+
+MIT License
+
+---
+*最后更新: 2024-12-14*
