@@ -797,22 +797,47 @@ app.get('/analysis', (c) => {
                 </div>
             \`;
             
-            // 盈利能力
+            // 盈利能力分析
             const profitability = report.profitabilityResult || {};
-            document.getElementById('profitabilityContent').innerHTML = \`
-                <p>\${profitability.revenueAnalysis?.analysis || '暂无分析'}</p>
-                <p class="mt-2">\${profitability.marginAnalysis?.analysis || ''}</p>
-                <p class="mt-2">\${profitability.sustainability?.conclusion || ''}</p>
-            \`;
+            const profitabilityHtml = profitability.summary 
+                ? \`
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <div><span class="gold-text">营收增长:</span> \${profitability.revenueGrowth || '--'}</div>
+                        <div><span class="gold-text">毛利率:</span> \${profitability.grossMargin || '--'}</div>
+                        <div><span class="gold-text">净利率:</span> \${profitability.netMargin || '--'}</div>
+                        <div><span class="gold-text">盈利趋势:</span> \${profitability.profitTrend || '--'}</div>
+                    </div>
+                    <p class="text-gray-300">\${profitability.summary}</p>
+                \`
+                : (profitability.rawResult 
+                    ? '<p class="text-gray-400">分析数据已获取，正在处理中...</p>' 
+                    : '<p class="text-gray-400">暂无分析</p>');
+            document.getElementById('profitabilityContent').innerHTML = profitabilityHtml;
             
             // 风险评估
             const risk = report.riskResult || {};
-            document.getElementById('riskContent').innerHTML = \`
-                <div class="mb-2"><span class="gold-text">负债风险:</span> \${formatRiskLevel(risk.debtRisk?.level)}</div>
-                <div class="mb-2"><span class="gold-text">流动性风险:</span> \${formatRiskLevel(risk.liquidityRisk?.level)}</div>
-                <div class="mb-2"><span class="gold-text">运营风险:</span> \${formatRiskLevel(risk.operationalRisk?.level)}</div>
-                <p class="mt-3">\${risk.debtRisk?.analysis || ''}</p>
-            \`;
+            // 处理风险值（兼容新旧格式）
+            const parseRisk = (val) => {
+                if (!val) return '--';
+                // 去掉可能的前缀标签
+                return val.replace(/^(负债风险|流动性风险|运营风险|综合风险评级)[：:]/g, '').trim();
+            };
+            const riskHtml = risk.overallRisk 
+                ? \`
+                    <div class="mb-2"><span class="gold-text">负债风险:</span> \${parseRisk(risk.debtRisk)}</div>
+                    <div class="mb-2"><span class="gold-text">流动性风险:</span> \${parseRisk(risk.liquidityRisk)}</div>
+                    <div class="mb-2"><span class="gold-text">运营风险:</span> \${parseRisk(risk.operationalRisk)}</div>
+                    <div class="mt-3 pt-3 border-t border-gray-700">
+                        <span class="gold-text font-semibold">综合风险:</span> \${parseRisk(risk.overallRisk)}
+                    </div>
+                    \${risk.summary ? '<p class="mt-3 text-gray-300">' + risk.summary + '</p>' : ''}
+                \`
+                : \`
+                    <div class="mb-2"><span class="gold-text">负债风险:</span> --</div>
+                    <div class="mb-2"><span class="gold-text">流动性风险:</span> --</div>
+                    <div class="mb-2"><span class="gold-text">运营风险:</span> --</div>
+                \`;
+            document.getElementById('riskContent').innerHTML = riskHtml;
             
             // 关键要点
             const keyTakeaways = conclusion.keyTakeaways || [];
