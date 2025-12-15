@@ -791,10 +791,13 @@ app.get('/analysis', (c) => {
                     </div>
                     
                     <!-- 详细解读展开区域 -->
-                    <details class="group">
-                        <summary class="cursor-pointer text-sm gold-text hover:underline flex items-center">
-                            <i class="fas fa-chevron-right mr-1 group-open:rotate-90 transition-transform"></i>
-                            查看专业深度解读
+                    <details class="group mt-4">
+                        <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-yellow-600/20 to-yellow-500/10 border border-yellow-600/50 rounded-lg hover:from-yellow-600/30 hover:to-yellow-500/20 transition-all flex items-center justify-between">
+                            <span class="flex items-center text-yellow-400 font-semibold">
+                                <i class="fas fa-book-open mr-2"></i>
+                                查看专业深度解读
+                            </span>
+                            <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-yellow-500"></i>
                         </summary>
                         <div id="moatDetailedContent" class="mt-4 space-y-4 border-t border-gray-700 pt-4">
                             <!-- 动态填充详细内容 -->
@@ -869,10 +872,13 @@ app.get('/analysis', (c) => {
                     </div>
                     
                     <!-- 专业深度解读展开区域 -->
-                    <details class="group">
-                        <summary class="cursor-pointer text-sm gold-text hover:underline flex items-center">
-                            <i class="fas fa-chevron-right mr-1 group-open:rotate-90 transition-transform"></i>
-                            查看专业深度解读
+                    <details class="group mt-4">
+                        <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-blue-600/20 to-blue-500/10 border border-blue-600/50 rounded-lg hover:from-blue-600/30 hover:to-blue-500/20 transition-all flex items-center justify-between">
+                            <span class="flex items-center text-blue-400 font-semibold">
+                                <i class="fas fa-chart-line mr-2"></i>
+                                查看专业深度解读
+                            </span>
+                            <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-blue-500"></i>
                         </summary>
                         <div id="financialDetailedContent" class="mt-4 space-y-4 border-t border-gray-700 pt-4">
                             <!-- 动态填充详细内容 -->
@@ -1880,10 +1886,13 @@ app.get('/analysis', (c) => {
                     \` : ''}
                     
                     <!-- 详细风险分析展开 -->
-                    <details class="group">
-                        <summary class="cursor-pointer text-sm gold-text hover:underline flex items-center">
-                            <i class="fas fa-chevron-right mr-1 group-open:rotate-90 transition-transform"></i>
-                            查看详细风险分析
+                    <details class="group mt-4">
+                        <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-red-600/20 to-red-500/10 border border-red-600/50 rounded-lg hover:from-red-600/30 hover:to-red-500/20 transition-all flex items-center justify-between">
+                            <span class="flex items-center text-red-400 font-semibold">
+                                <i class="fas fa-exclamation-triangle mr-2"></i>
+                                查看详细风险分析
+                            </span>
+                            <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-red-500"></i>
                         </summary>
                         <div class="mt-4 space-y-4 border-t border-gray-700 pt-4">
                             \${rDetail.debtRisk ? \`
