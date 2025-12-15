@@ -727,9 +727,14 @@ app.get('/analysis', (c) => {
                         <h2 class="text-xl font-bold gold-text">
                             <i class="fas fa-file-invoice-dollar mr-2"></i>财报数据分析
                         </h2>
-                        <div id="reportPeriodBadge" class="text-xs text-gray-400 bg-gray-800 px-3 py-1 rounded-full">
-                            <!-- 财报年份来源 -->
+                        <div id="reportPeriodBadge" class="flex items-center gap-2">
+                            <!-- 财报年份来源 - 动态填充 -->
                         </div>
+                    </div>
+                    
+                    <!-- 数据来源说明 -->
+                    <div id="dataSourceInfo" class="mb-4 p-3 bg-blue-900/20 border border-blue-700/30 rounded-lg text-xs">
+                        <!-- 动态填充数据来源信息 -->
                     </div>
                     
                     <!-- 核心指标概览 -->
@@ -1297,10 +1302,49 @@ app.get('/analysis', (c) => {
             const eqSummary = earningsQuality.summary || earningsQuality;
             const eqDetail = earningsQuality.detailedAnalysis || {};
             
-            // 财报年份来源
-            const reportPeriod = report.planningResult?.reportPeriod || report.reportPeriod || '最新年报';
+            // 财报年份来源和数据来源信息
+            const dataSource = report.dataSource || {};
+            const reportPeriod = dataSource.latestPeriod || report.reportPeriod || '最新财报';
+            const reportPeriods = dataSource.reportPeriods || [];
+            const announcementDates = dataSource.announcementDates || [];
+            
+            // 报告期徽章
             document.getElementById('reportPeriodBadge').innerHTML = \`
-                <i class="fas fa-calendar-alt mr-1"></i>数据来源: \${reportPeriod}
+                <span class="bg-blue-600 text-white px-3 py-1 rounded-full text-xs font-semibold">
+                    <i class="fas fa-calendar-alt mr-1"></i>\${reportPeriod}
+                </span>
+                <a href="https://tushare.pro" target="_blank" class="text-gray-400 hover:text-blue-400 text-xs flex items-center">
+                    <i class="fas fa-external-link-alt mr-1"></i>Tushare
+                </a>
+            \`;
+            
+            // 数据来源详细信息
+            const dataSourceInfo = document.getElementById('dataSourceInfo');
+            dataSourceInfo.innerHTML = \`
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-4">
+                        <span class="text-gray-400">
+                            <i class="fas fa-database mr-1 text-blue-400"></i>
+                            数据来源: <a href="https://tushare.pro" target="_blank" class="text-blue-400 hover:underline">\${dataSource.provider || 'Tushare金融数据接口'}</a>
+                        </span>
+                        <span class="text-gray-500">|</span>
+                        <span class="text-gray-400">
+                            <i class="fas fa-file-alt mr-1 text-green-400"></i>
+                            分析报告期: \${reportPeriods.length > 0 ? reportPeriods.join('、') : reportPeriod}
+                        </span>
+                    </div>
+                    <div class="text-gray-500 italic">
+                        <i class="fas fa-exclamation-circle mr-1 text-yellow-500"></i>
+                        \${dataSource.disclaimer || '数据仅供参考，不构成投资建议'}
+                    </div>
+                </div>
+                \${announcementDates.length > 0 ? \`
+                <div class="mt-2 pt-2 border-t border-gray-700/50">
+                    <span class="text-gray-500">
+                        <i class="fas fa-bullhorn mr-1"></i>公告日期: \${announcementDates.slice(0, 3).map(d => d ? d.substring(0, 4) + '-' + d.substring(4, 6) + '-' + d.substring(6, 8) : '').join('、')}
+                    </span>
+                </div>
+                \` : ''}
             \`;
             
             // 核心指标概览

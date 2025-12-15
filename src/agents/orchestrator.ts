@@ -67,6 +67,9 @@ export class AnalysisOrchestrator {
     // 1. 获取财务数据
     this.reportProgress('数据获取');
     const financialData = await this.fetchFinancialData(options.companyCode, options.reportPeriod);
+    
+    // 提取数据来源信息
+    const dataSourceInfo = this.extractDataSourceInfo(financialData);
 
     // 2. Planning Agent
     this.reportProgress('分析规划');
@@ -140,8 +143,17 @@ export class AnalysisOrchestrator {
       companyCode: options.companyCode,
       companyName: options.companyName,
       reportType: options.reportType,
-      reportPeriod: options.reportPeriod || 'latest',
+      reportPeriod: dataSourceInfo.latestPeriod || options.reportPeriod || '最新财报',
       status: 'completed',
+      // 数据来源信息 - 确保用户可以验证数据真实性
+      dataSource: {
+        provider: dataSourceInfo.dataSource,
+        reportPeriods: dataSourceInfo.reportPeriods,
+        latestPeriod: dataSourceInfo.latestPeriod,
+        announcementDates: dataSourceInfo.annDates,
+        apiUrl: 'https://tushare.pro',
+        disclaimer: '数据来源于Tushare金融数据接口，仅供参考，不构成投资建议',
+      },
       planningResult: { ...planningResult, executionTime } as PlanningResult,
       profitabilityResult,
       balanceSheetResult,
@@ -166,6 +178,60 @@ export class AnalysisOrchestrator {
     ]);
 
     return { income, balance, cashFlow };
+  }
+
+  /**
+   * 从财务数据中提取数据来源信息
+   */
+  private extractDataSourceInfo(data: FinancialData): {
+    reportPeriods: string[];
+    latestPeriod: string;
+    dataSource: string;
+    annDates: string[];
+  } {
+    const periods: Set<string> = new Set();
+    const annDates: Set<string> = new Set();
+    
+    // 从利润表提取
+    data.income.forEach(item => {
+      if (item.end_date) periods.add(item.end_date);
+      if (item.ann_date) annDates.add(item.ann_date);
+    });
+    
+    // 从资产负债表提取
+    data.balance.forEach(item => {
+      if (item.end_date) periods.add(item.end_date);
+      if (item.ann_date) annDates.add(item.ann_date);
+    });
+    
+    // 从现金流量表提取
+    data.cashFlow.forEach(item => {
+      if (item.end_date) periods.add(item.end_date);
+      if (item.ann_date) annDates.add(item.ann_date);
+    });
+    
+    const sortedPeriods = Array.from(periods).sort().reverse();
+    const sortedAnnDates = Array.from(annDates).sort().reverse();
+    const latestPeriod = sortedPeriods[0] || '';
+    
+    // 格式化报告期显示
+    const formatPeriod = (period: string): string => {
+      if (!period || period.length !== 8) return period;
+      const year = period.substring(0, 4);
+      const month = period.substring(4, 6);
+      if (month === '12') return `${year}年年报`;
+      if (month === '09') return `${year}年三季报`;
+      if (month === '06') return `${year}年半年报`;
+      if (month === '03') return `${year}年一季报`;
+      return `${year}年${month}月`;
+    };
+    
+    return {
+      reportPeriods: sortedPeriods.slice(0, 4).map(formatPeriod),
+      latestPeriod: formatPeriod(latestPeriod),
+      dataSource: 'Tushare金融数据接口',
+      annDates: sortedAnnDates.slice(0, 4),
+    };
   }
 
   /**
