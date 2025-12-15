@@ -242,12 +242,21 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       return c.json({ success: false, error: '无法获取报告结果' }, 500);
     }
     
-    // 生成漫画
+    // 生成漫画 - 支持动态面板数量
     const comicService = createComicService(c.env.VECTORENGINE_API_KEY);
-    const comicResult = await comicService.generateComic(
-      { ...result, companyName: report.company_name } as Partial<AnalysisReport>,
-      { style: body.style || 'modern', panelCount: body.panelCount || 4 }
-    );
+    const reportData = { ...result, companyName: report.company_name } as Partial<AnalysisReport>;
+    
+    // 如果没有指定面板数量，让服务根据分析内容动态决定
+    const config: { style?: string; minPanels?: number; maxPanels?: number } = {};
+    if (body.style) config.style = body.style;
+    if (body.panelCount) {
+      config.minPanels = body.panelCount;
+      config.maxPanels = body.panelCount;
+    }
+    // 否则不设置，使用动态计算
+    
+    console.log(`[Comic API] Generating comic for ${report.company_name}, config:`, config);
+    const comicResult = await comicService.generateComic(reportData, config);
     
     if (!comicResult.success || !comicResult.comic) {
       await reportsService.updateComicStatus(reportId, 'failed');

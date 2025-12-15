@@ -325,17 +325,27 @@ export interface AnalysisReport {
   updatedAt: Date;
 }
 
-// 漫画数据
+// 漫画数据 - 增强版
 export interface ComicData {
+  title?: string;
   panels: ComicPanel[];
   summary: string;
-  style: 'modern' | 'classic' | 'minimal';
+  style: 'business' | 'modern' | 'classic' | 'minimal';
+  mainCharacter?: {
+    name: string;
+    description: string;
+    personality: string;
+  };
+  financialHighlights?: string[];
 }
 
 export interface ComicPanel {
   imageUrl: string;
   caption: string;
   dialogue?: string;
+  scene?: string;
+  visualMetaphor?: string;
+  mood?: string;
   order: number;
 }
 

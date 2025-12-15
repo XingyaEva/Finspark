@@ -827,25 +827,29 @@ app.get('/analysis', (c) => {
             }
         }
         
-        // 显示分析结果
+        // 显示分析结果 - 支持深度分析的分层展示
         function displayResults(report) {
             document.getElementById('analysisResults').classList.remove('hidden');
             
             const conclusion = report.finalConclusion || {};
+            // 兼容新旧数据格式
+            const getScore = () => conclusion.summary?.score || conclusion.companyQuality?.score || 0;
+            const getRecommendation = () => conclusion.summary?.recommendation || conclusion.recommendation?.action || conclusion.recommendation || '';
+            const getSuitableInvestor = () => conclusion.summary?.suitableInvestorType || conclusion.recommendation?.targetInvestor || '';
             
             // 投资建议摘要
             const summaryContent = document.getElementById('summaryContent');
             summaryContent.innerHTML = \`
                 <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-3xl font-bold \${getScoreColor(conclusion.companyQuality?.score || 0)}">\${conclusion.companyQuality?.score || '--'}</div>
+                    <div class="text-3xl font-bold \${getScoreColor(getScore())}">\${getScore() || '--'}</div>
                     <div class="text-xs text-gray-400 mt-1">综合评分</div>
                 </div>
                 <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-lg font-semibold \${getActionColor(conclusion.recommendation?.action)}">\${formatAction(conclusion.recommendation?.action)}</div>
+                    <div class="text-lg font-semibold \${getActionColor(getRecommendation())}">\${formatAction(getRecommendation())}</div>
                     <div class="text-xs text-gray-400 mt-1">投资建议</div>
                 </div>
                 <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-lg font-semibold">\${formatInvestor(conclusion.recommendation?.targetInvestor)}</div>
+                    <div class="text-lg font-semibold">\${formatInvestor(getSuitableInvestor())}</div>
                     <div class="text-xs text-gray-400 mt-1">适合投资者</div>
                 </div>
                 <div class="text-center p-4 bg-gray-800/50 rounded-lg">
@@ -854,53 +858,180 @@ app.get('/analysis', (c) => {
                 </div>
             \`;
             
-            // 盈利能力分析
+            // 盈利能力分析 - 支持深度分析格式
             const profitability = report.profitabilityResult || {};
-            const profitabilityHtml = profitability.summary 
-                ? \`
-                    <div class="grid grid-cols-2 gap-4 mb-4">
-                        <div><span class="gold-text">营收增长:</span> \${profitability.revenueGrowth || '--'}</div>
-                        <div><span class="gold-text">毛利率:</span> \${profitability.grossMargin || '--'}</div>
-                        <div><span class="gold-text">净利率:</span> \${profitability.netMargin || '--'}</div>
-                        <div><span class="gold-text">盈利趋势:</span> \${profitability.profitTrend || '--'}</div>
+            const pSummary = profitability.summary || profitability;
+            const pDetail = profitability.detailedAnalysis;
+            
+            let profitabilityHtml = '';
+            if (pSummary.revenueGrowth || pSummary.grossMargin) {
+                profitabilityHtml = \`
+                    <!-- 摘要指标 -->
+                    <div class="grid grid-cols-2 gap-3 mb-4">
+                        <div class="bg-gray-800/30 p-3 rounded-lg">
+                            <div class="text-xs text-gray-500">营收增长</div>
+                            <div class="text-lg font-semibold gold-text">\${pSummary.revenueGrowth || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg">
+                            <div class="text-xs text-gray-500">毛利率</div>
+                            <div class="text-lg font-semibold gold-text">\${pSummary.grossMargin || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg">
+                            <div class="text-xs text-gray-500">净利率</div>
+                            <div class="text-lg font-semibold gold-text">\${pSummary.netMargin || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg">
+                            <div class="text-xs text-gray-500">可持续性</div>
+                            <div class="text-lg font-semibold \${pSummary.sustainability === '高' ? 'text-green-400' : 'text-yellow-400'}">\${pSummary.sustainability || '--'}</div>
+                        </div>
                     </div>
-                    <p class="text-gray-300">\${profitability.summary}</p>
-                \`
-                : (profitability.rawResult 
-                    ? '<p class="text-gray-400">分析数据已获取，正在处理中...</p>' 
-                    : '<p class="text-gray-400">暂无分析</p>');
+                    <!-- 一句话总结 -->
+                    <p class="text-gray-300 mb-3">\${pSummary.oneSentence || pSummary.summary || ''}</p>
+                \`;
+                
+                // 如果有详细分析，添加可展开区域
+                if (pDetail) {
+                    profitabilityHtml += \`
+                    <details class="mt-4">
+                        <summary class="cursor-pointer text-sm gold-text hover:underline">
+                            <i class="fas fa-chevron-right mr-1"></i>查看详细分析
+                        </summary>
+                        <div class="mt-3 space-y-3 text-sm text-gray-400 border-t border-gray-700 pt-3">
+                            \${pDetail.revenueAnalysis ? \`
+                            <div>
+                                <div class="font-semibold text-gray-300 mb-1">营收分析</div>
+                                <p>\${pDetail.revenueAnalysis.trend || ''}</p>
+                                \${pDetail.revenueAnalysis.drivers ? \`<p class="mt-1">\${pDetail.revenueAnalysis.drivers}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            \${pDetail.profitabilityAnalysis ? \`
+                            <div>
+                                <div class="font-semibold text-gray-300 mb-1">盈利能力分析</div>
+                                <p>\${pDetail.profitabilityAnalysis.grossMarginTrend || ''}</p>
+                                \${pDetail.profitabilityAnalysis.costControl ? \`<p class="mt-1">\${pDetail.profitabilityAnalysis.costControl}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            \${pDetail.competitivePosition ? \`
+                            <div>
+                                <div class="font-semibold text-gray-300 mb-1">竞争地位</div>
+                                <p>\${pDetail.competitivePosition.industryComparison || ''}</p>
+                                \${pDetail.competitivePosition.moat ? \`<p class="mt-1 text-green-400">护城河: \${pDetail.competitivePosition.moat}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                        </div>
+                    </details>
+                    \`;
+                }
+            } else if (profitability.rawResult) {
+                profitabilityHtml = '<p class="text-gray-400">分析数据已获取，正在处理中...</p>';
+            } else {
+                profitabilityHtml = '<p class="text-gray-400">暂无分析</p>';
+            }
             document.getElementById('profitabilityContent').innerHTML = profitabilityHtml;
             
-            // 风险评估
+            // 风险评估 - 支持深度分析格式
             const risk = report.riskResult || {};
-            // 处理风险值（兼容新旧格式）
+            const rSummary = risk.summary || risk;
+            const rDetail = risk.detailedAnalysis;
+            
             const parseRisk = (val) => {
                 if (!val) return '--';
-                // 去掉可能的前缀标签
                 return val.replace(/^(负债风险|流动性风险|运营风险|综合风险评级)[：:]/g, '').trim();
             };
-            const riskHtml = risk.overallRisk 
-                ? \`
-                    <div class="mb-2"><span class="gold-text">负债风险:</span> \${parseRisk(risk.debtRisk)}</div>
-                    <div class="mb-2"><span class="gold-text">流动性风险:</span> \${parseRisk(risk.liquidityRisk)}</div>
-                    <div class="mb-2"><span class="gold-text">运营风险:</span> \${parseRisk(risk.operationalRisk)}</div>
-                    <div class="mt-3 pt-3 border-t border-gray-700">
-                        <span class="gold-text font-semibold">综合风险:</span> \${parseRisk(risk.overallRisk)}
+            
+            const getRiskColor = (level) => {
+                if (level === '安全' || level === 'low') return 'text-green-400';
+                if (level === '适中' || level === 'moderate') return 'text-yellow-400';
+                return 'text-red-400';
+            };
+            
+            let riskHtml = '';
+            if (rSummary.overallRisk || rSummary.debtRisk) {
+                riskHtml = \`
+                    <!-- 风险指标 -->
+                    <div class="space-y-2 mb-4">
+                        <div class="flex justify-between items-center p-2 bg-gray-800/30 rounded">
+                            <span class="text-gray-400">负债风险</span>
+                            <span class="\${getRiskColor(parseRisk(rSummary.debtRisk))}">\${parseRisk(rSummary.debtRisk)}</span>
+                        </div>
+                        <div class="flex justify-between items-center p-2 bg-gray-800/30 rounded">
+                            <span class="text-gray-400">流动性风险</span>
+                            <span class="\${getRiskColor(parseRisk(rSummary.liquidityRisk))}">\${parseRisk(rSummary.liquidityRisk)}</span>
+                        </div>
+                        <div class="flex justify-between items-center p-2 bg-gray-800/30 rounded">
+                            <span class="text-gray-400">运营风险</span>
+                            <span class="\${getRiskColor(parseRisk(rSummary.operationalRisk))}">\${parseRisk(rSummary.operationalRisk)}</span>
+                        </div>
+                        <div class="flex justify-between items-center p-3 bg-gray-800/50 rounded-lg border border-gray-700">
+                            <span class="font-semibold">综合风险</span>
+                            <span class="font-bold \${getRiskColor(parseRisk(rSummary.overallRisk))}">\${parseRisk(rSummary.overallRisk)}</span>
+                        </div>
                     </div>
-                    \${risk.summary ? '<p class="mt-3 text-gray-300">' + risk.summary + '</p>' : ''}
-                \`
-                : \`
+                    <p class="text-gray-300">\${rSummary.oneSentence || rSummary.summary || ''}</p>
+                \`;
+                
+                // 详细分析展开
+                if (rDetail) {
+                    riskHtml += \`
+                    <details class="mt-4">
+                        <summary class="cursor-pointer text-sm gold-text hover:underline">
+                            <i class="fas fa-chevron-right mr-1"></i>查看详细风险分析
+                        </summary>
+                        <div class="mt-3 space-y-3 text-sm text-gray-400 border-t border-gray-700 pt-3">
+                            \${rDetail.debtRisk?.analysis ? \`
+                            <div>
+                                <div class="font-semibold text-gray-300 mb-1">负债风险详情</div>
+                                <p>\${rDetail.debtRisk.analysis}</p>
+                            </div>
+                            \` : ''}
+                            \${rDetail.liquidityRisk?.analysis ? \`
+                            <div>
+                                <div class="font-semibold text-gray-300 mb-1">流动性风险详情</div>
+                                <p>\${rDetail.liquidityRisk.analysis}</p>
+                            </div>
+                            \` : ''}
+                            \${rDetail.marketRisk ? \`
+                            <div>
+                                <div class="font-semibold text-gray-300 mb-1">市场风险</div>
+                                <p>周期性: \${rDetail.marketRisk.cyclicality || '--'}</p>
+                                <p>竞争: \${rDetail.marketRisk.competition || '--'}</p>
+                            </div>
+                            \` : ''}
+                        </div>
+                    </details>
+                    \`;
+                }
+            } else {
+                riskHtml = \`
                     <div class="mb-2"><span class="gold-text">负债风险:</span> --</div>
                     <div class="mb-2"><span class="gold-text">流动性风险:</span> --</div>
                     <div class="mb-2"><span class="gold-text">运营风险:</span> --</div>
                 \`;
+            }
             document.getElementById('riskContent').innerHTML = riskHtml;
             
-            // 关键要点
+            // 关键要点 - 支持更丰富的展示
             const keyTakeaways = conclusion.keyTakeaways || [];
-            document.getElementById('keyTakeawaysList').innerHTML = keyTakeaways.map(item => 
-                \`<li class="flex items-start"><i class="fas fa-check-circle gold-text mr-2 mt-1"></i><span>\${item}</span></li>\`
+            document.getElementById('keyTakeawaysList').innerHTML = keyTakeaways.map((item, index) => 
+                \`<li class="flex items-start p-2 \${index % 2 === 0 ? 'bg-gray-800/20' : ''} rounded">
+                    <span class="flex-shrink-0 w-6 h-6 rounded-full bg-gradient-to-r from-yellow-600 to-yellow-400 flex items-center justify-center text-black text-xs font-bold mr-3">\${index + 1}</span>
+                    <span class="text-gray-300">\${item}</span>
+                </li>\`
             ).join('');
+            
+            // 添加投资价值详细评估（如果有）
+            if (conclusion.investmentValue?.assessment || conclusion.companyQuality?.assessment) {
+                const assessmentHtml = \`
+                    <div class="mt-4 p-4 bg-gray-800/30 rounded-lg border border-gray-700">
+                        <div class="font-semibold gold-text mb-2"><i class="fas fa-chart-pie mr-2"></i>投资价值评估</div>
+                        <p class="text-gray-300 text-sm">\${conclusion.investmentValue?.assessment || conclusion.companyQuality?.assessment || ''}</p>
+                        \${conclusion.recommendation?.rationale ? \`
+                        <p class="text-gray-400 text-sm mt-2">\${conclusion.recommendation.rationale}</p>
+                        \` : ''}
+                    </div>
+                \`;
+                document.getElementById('keyTakeawaysCard').insertAdjacentHTML('beforeend', assessmentHtml);
+            }
             
             // 检查是否已有漫画
             if (report.comicStatus === 'completed') {
@@ -919,15 +1050,17 @@ app.get('/analysis', (c) => {
             window.open(\`/api/reports/\${currentReportId}/pdf\`, '_blank');
         }
         
-        // 生成漫画
+        // 生成漫画 - 动态面板数量，根据分析内容自动调整
         async function generateComic() {
             if (!currentReportId) {
                 alert('请等待分析完成');
                 return;
             }
             
-            // 显示加载弹窗
-            document.getElementById('comicModal').classList.add('active');
+            // 显示加载弹窗 - 更新提示信息
+            const modal = document.getElementById('comicModal');
+            modal.classList.add('active');
+            modal.querySelector('p:last-child').textContent = '正在生成商业插画风格漫画，预计需要 60-90 秒...';
             
             try {
                 const headers = {
@@ -935,10 +1068,12 @@ app.get('/analysis', (c) => {
                     ...getAuthHeaders()
                 };
                 
+                // 不指定 panelCount，让后端根据分析内容动态决定
+                // style: 'business' 表示商业插画风格
                 const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify({ style: 'modern', panelCount: 4 })
+                    body: JSON.stringify({ style: 'business' })
                 });
                 
                 const data = await response.json();
@@ -947,7 +1082,10 @@ app.get('/analysis', (c) => {
                 
                 if (data.success) {
                     displayComic(data.comic);
+                    // 显示生成信息
+                    console.log('Comic generated with', data.comic.panels?.length || 0, 'panels');
                 } else {
+                    console.log('Comic generation failed, trying text version:', data.error);
                     // 尝试文字版漫画
                     generateComicText();
                 }
@@ -995,7 +1133,7 @@ app.get('/analysis', (c) => {
             }
         }
         
-        // 显示漫画
+        // 显示漫画 - 支持丰富面板和拟人化角色（增强版）
         function displayComic(comic) {
             const comicSection = document.getElementById('comicSection');
             const comicContent = document.getElementById('comicContent');
@@ -1004,19 +1142,139 @@ app.get('/analysis', (c) => {
             comicSection.classList.remove('hidden');
             
             const panels = comic.panels || [];
-            comicContent.innerHTML = panels.map((panel, index) => \`
-                <div class="comic-panel p-4">
-                    <div class="text-xs text-gray-500 mb-2">第 \${index + 1} 格</div>
-                    \${panel.imageUrl ? \`<img src="\${panel.imageUrl}" alt="漫画面板" class="w-full rounded-lg mb-3">\` : ''}
-                    <div class="text-sm text-gray-300">\${panel.caption || ''}</div>
-                    \${panel.dialogue ? \`<div class="text-sm gold-text mt-2 italic">"\${panel.dialogue}"</div>\` : ''}
-                </div>
-            \`).join('');
+            const panelCount = panels.length;
             
-            comicSummary.textContent = comic.summary || '';
+            // 智能布局：根据面板数量选择最佳网格布局
+            let gridClass;
+            if (panelCount <= 2) {
+                gridClass = 'md:grid-cols-2';
+            } else if (panelCount <= 4) {
+                gridClass = 'md:grid-cols-2';
+            } else if (panelCount <= 6) {
+                gridClass = 'md:grid-cols-3';
+            } else {
+                gridClass = 'md:grid-cols-4'; // 7-8个面板用4列
+            }
+            
+            // 显示标题和主角信息（增强版）
+            let headerHtml = '';
+            if (comic.title || comic.mainCharacter) {
+                headerHtml = \`
+                    <div class="col-span-full mb-6 p-5 bg-gradient-to-r from-gray-800/70 to-gray-900/70 rounded-xl border border-yellow-600/40 shadow-lg">
+                        <div class="flex items-start justify-between flex-wrap gap-4">
+                            <div class="flex-1">
+                                \${comic.title ? \`<h4 class="text-2xl font-bold gold-gradient mb-3">\${comic.title}</h4>\` : ''}
+                                \${comic.mainCharacter ? \`
+                                    <div class="flex items-center gap-4">
+                                        <div class="w-16 h-16 rounded-full bg-gradient-to-br from-yellow-500 via-yellow-600 to-yellow-700 flex items-center justify-center shadow-lg">
+                                            <i class="fas fa-user-tie text-black text-2xl"></i>
+                                        </div>
+                                        <div class="flex-1">
+                                            <div class="font-bold text-lg text-white">\${comic.mainCharacter.name || '主角'}</div>
+                                            <div class="text-sm text-gray-300 mt-1">\${comic.mainCharacter.description || ''}</div>
+                                            \${comic.mainCharacter.personality ? \`<div class="text-xs text-yellow-400 mt-1"><i class="fas fa-sparkles mr-1"></i>\${comic.mainCharacter.personality}</div>\` : ''}
+                                        </div>
+                                    </div>
+                                \` : ''}
+                            </div>
+                            <div class="text-right">
+                                <div class="text-xs text-gray-500">共 \${panelCount} 格漫画</div>
+                                <div class="text-sm text-yellow-400 mt-1"><i class="fas fa-palette mr-1"></i>商业插画风格</div>
+                            </div>
+                        </div>
+                    </div>
+                \`;
+            }
+            
+            // 面板渲染（增强版）
+            const panelsHtml = panels.map((panel, index) => {
+                const hasImage = panel.imageUrl && !panel.imageUrl.includes('placeholder');
+                const moodClass = panel.mood === '积极' ? 'border-green-500/30' : 
+                                 panel.mood === '谨慎' ? 'border-orange-500/30' : 
+                                 panel.mood === '紧张' ? 'border-red-500/30' : 'border-yellow-500/30';
+                
+                return \`
+                <div class="comic-panel p-4 relative group hover:shadow-xl transition-all duration-300 \${moodClass}">
+                    <!-- 面板编号 -->
+                    <div class="absolute top-3 left-3 w-9 h-9 rounded-full bg-gradient-to-br from-yellow-500 to-yellow-700 flex items-center justify-center text-black font-bold text-sm z-10 shadow-md">\${index + 1}</div>
+                    
+                    <!-- 图片区域 -->
+                    \${hasImage ? 
+                        \`<img src="\${panel.imageUrl}" alt="漫画面板 \${index + 1}" 
+                            class="w-full aspect-square object-cover rounded-lg mb-3 border-2 border-gray-600 hover:border-yellow-500 transition-colors cursor-pointer"
+                            onclick="window.open('\${panel.imageUrl}', '_blank')"
+                            loading="lazy">\` : 
+                        \`<div class="w-full aspect-square bg-gradient-to-br from-gray-800 via-gray-850 to-gray-900 rounded-lg mb-3 flex items-center justify-center border-2 border-gray-600 relative overflow-hidden">
+                            <div class="absolute inset-0 bg-gradient-to-br from-yellow-900/10 to-transparent"></div>
+                            <div class="text-center p-4 relative z-10">
+                                <i class="fas fa-magic text-4xl text-yellow-600/50 mb-3"></i>
+                                <p class="text-sm text-gray-400">\${panel.scene || '场景描述'}</p>
+                                <p class="text-xs text-gray-500 mt-2">图片生成中...</p>
+                            </div>
+                        </div>\`
+                    }
+                    
+                    <!-- 旁白/说明文字 -->
+                    <div class="text-sm text-gray-200 font-medium mb-2 leading-relaxed">\${panel.caption || ''}</div>
+                    
+                    <!-- 对话框 -->
+                    \${panel.dialogue ? \`
+                        <div class="bg-gradient-to-r from-yellow-600/15 to-yellow-500/5 border-l-3 border-yellow-500 pl-3 py-2 mt-2 rounded-r">
+                            <div class="text-sm gold-text italic font-medium">"\${panel.dialogue}"</div>
+                        </div>
+                    \` : ''}
+                    
+                    <!-- 视觉隐喻（悬停显示） -->
+                    \${panel.visualMetaphor ? \`
+                        <div class="text-xs text-gray-400 mt-3 opacity-60 group-hover:opacity-100 transition-opacity bg-gray-800/50 p-2 rounded">
+                            <i class="fas fa-lightbulb text-yellow-500 mr-1"></i>
+                            <span class="text-gray-300">\${panel.visualMetaphor}</span>
+                        </div>
+                    \` : ''}
+                </div>
+            \`;
+            }).join('');
+            
+            comicContent.className = \`grid \${gridClass} gap-5\`;
+            comicContent.innerHTML = headerHtml + panelsHtml;
+            
+            // 显示财务亮点（增强版）
+            let footerHtml = '';
+            if (comic.financialHighlights?.length > 0) {
+                footerHtml += \`
+                    <div class="col-span-full mt-6 p-5 bg-gradient-to-r from-gray-800/50 to-gray-900/50 rounded-xl border border-gray-700">
+                        <div class="text-base font-bold gold-text mb-3"><i class="fas fa-chart-line mr-2"></i>财务数据亮点</div>
+                        <div class="flex flex-wrap gap-2">
+                            \${comic.financialHighlights.map(h => \`
+                                <span class="px-3 py-1.5 bg-gradient-to-r from-yellow-600/25 to-yellow-500/15 text-yellow-300 text-sm rounded-full border border-yellow-600/30">
+                                    <i class="fas fa-check-circle mr-1 text-xs"></i>\${h}
+                                </span>
+                            \`).join('')}
+                        </div>
+                    </div>
+                \`;
+            }
+            
+            // 投资信息总结
+            comicSummary.innerHTML = comic.summary ? \`
+                <div class="flex items-start gap-3 p-4 bg-gradient-to-r from-yellow-600/10 to-transparent rounded-lg border-l-4 border-yellow-500">
+                    <i class="fas fa-comment-dollar gold-text text-xl mt-0.5"></i>
+                    <div>
+                        <div class="text-xs text-gray-500 mb-1">投资信息</div>
+                        <span class="text-gray-200">\${comic.summary}</span>
+                    </div>
+                </div>
+            \` : '';
+            
+            if (footerHtml) {
+                comicContent.insertAdjacentHTML('beforeend', footerHtml);
+            }
             
             document.getElementById('viewComicBtn').classList.remove('hidden');
             document.getElementById('generateComicBtn').classList.add('hidden');
+            
+            // 滚动到漫画区域
+            comicSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         
         // 显示文字版漫画

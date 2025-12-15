@@ -3,7 +3,7 @@
 
 export interface Message {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | Array<{ type: string; text?: string; image_url?: { url: string } }>;
 }
 
 export interface ChatOptions {
@@ -36,10 +36,14 @@ export interface ChatResponse {
 
 // 模型配置 - 使用 VectorEngine 支持的 Gemini 模型
 export const MODELS = {
-  GPT51: 'gemini-2.5-flash',              // 财报分析主模型（Gemini 2.5 Flash）
-  GEMINI: 'gemini-2.0-flash-001',         // Gemini Flash 模型
-  GPT4O: 'gemini-2.5-flash',              // 通用对话（映射到Gemini）
-  THINKING: 'gemini-2.5-pro-thinking',    // 深度思考模型
+  // 财报分析主模型
+  ANALYSIS: 'gemini-2.5-flash',
+  // 深度思考模型（用于复杂分析）
+  THINKING: 'gemini-2.5-pro-thinking',
+  // 图片生成模型
+  IMAGE_GEN: 'gemini-3-pro-image-preview',
+  // 快速模型（用于简单任务）
+  FAST: 'gemini-2.0-flash-001',
 } as const;
 
 export class VectorEngineService {
@@ -61,10 +65,10 @@ export class VectorEngineService {
         'Authorization': `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify({
-        model: options.model || MODELS.GPT51,
+        model: options.model || MODELS.ANALYSIS,
         messages,
         temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxTokens ?? 4096,
+        max_tokens: options.maxTokens ?? 8192, // 增加到8192以支持深度分析
         top_p: options.topP ?? 1,
         stream: false,
       }),
@@ -89,10 +93,10 @@ export class VectorEngineService {
         'Authorization': `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify({
-        model: options.model || MODELS.GPT51,
+        model: options.model || MODELS.ANALYSIS,
         messages,
         temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxTokens ?? 4096,
+        max_tokens: options.maxTokens ?? 8192,
         stream: true,
       }),
     });
@@ -131,7 +135,7 @@ export class VectorEngineService {
   }
 
   /**
-   * 生成财报分析
+   * 生成财报分析 - 深度版本
    */
   async analyzeFinancialReport(
     systemPrompt: string,
@@ -144,8 +148,9 @@ export class VectorEngineService {
     ];
 
     const response = await this.chat(messages, {
-      model: MODELS.GPT51,
+      model: MODELS.ANALYSIS,
       temperature: 0.3, // 财报分析使用较低温度确保准确性
+      maxTokens: 8192, // 增加token限制以支持深度分析
       ...options,
     });
 
@@ -153,54 +158,101 @@ export class VectorEngineService {
   }
 
   /**
-   * 生成漫画脚本和图片
+   * 生成漫画脚本
    */
-  async generateComicContent(analysisData: string): Promise<string> {
-    const systemPrompt = `你是一个专业的财报漫画创作者。
-请根据提供的财报分析数据，创作一个简洁有趣的漫画脚本。
-漫画应该用简单易懂的方式展示公司的财务状况。
-输出格式为JSON数组，包含3-4个面板，每个面板包含:
-- scene: 场景描述
-- caption: 旁白文字
-- dialogue: 对话（可选）
-- imagePrompt: 用于生成图片的英文提示词`;
-
-    const response = await this.chat([
+  async generateComicScript(analysisData: string, systemPrompt: string): Promise<string> {
+    const messages: Message[] = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: `请为以下财报分析创作漫画脚本:\n\n${analysisData}` },
-    ], {
-      model: MODELS.GPT51,
-      temperature: 0.7,
+      { role: 'user', content: `请根据以下财报分析数据，创作拟人化财务漫画脚本：\n\n${analysisData}` },
+    ];
+
+    const response = await this.chat(messages, {
+      model: MODELS.ANALYSIS,
+      temperature: 0.8, // 创意任务使用较高温度
+      maxTokens: 8192,
     });
 
     return response.choices[0]?.message?.content || '';
   }
 
   /**
-   * 生成图片（使用Gemini模型）
+   * 使用 Gemini 3 Pro 生成图片
+   * 通过 chat completions 接口，使用特殊的图片生成模型
    */
   async generateImage(prompt: string): Promise<string> {
-    const response = await fetch(`${this.baseUrl}/v1/images/generations`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`,
+    const messages: Message[] = [
+      {
+        role: 'user',
+        content: `Generate an image: ${prompt}`,
       },
-      body: JSON.stringify({
-        model: MODELS.GEMINI,
-        prompt,
-        n: 1,
-        size: '1024x1024',
-        style: 'vivid',
-      }),
-    });
+    ];
 
-    if (!response.ok) {
-      throw new Error(`Image generation error: ${response.status}`);
+    try {
+      const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: MODELS.IMAGE_GEN,
+          messages,
+          max_tokens: 4096,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('Image generation error:', response.status, errorText);
+        throw new Error(`Image generation failed: ${response.status}`);
+      }
+
+      const result = await response.json() as ChatResponse;
+      const content = result.choices[0]?.message?.content || '';
+      
+      // Gemini 图片生成模型返回的内容可能包含图片URL或base64
+      // 尝试从返回内容中提取图片URL
+      const urlMatch = content.match(/https?:\/\/[^\s"']+\.(png|jpg|jpeg|gif|webp)/i);
+      if (urlMatch) {
+        return urlMatch[0];
+      }
+      
+      // 如果返回的是 markdown 格式的图片
+      const mdMatch = content.match(/!\[.*?\]\((https?:\/\/[^)]+)\)/);
+      if (mdMatch) {
+        return mdMatch[1];
+      }
+
+      // 如果是 base64 格式，直接返回内容
+      if (content.startsWith('data:image')) {
+        return content;
+      }
+
+      // 返回原始内容让调用者处理
+      return content;
+    } catch (error) {
+      console.error('generateImage error:', error);
+      throw error;
     }
+  }
 
-    const result = await response.json() as { data: Array<{ url: string }> };
-    return result.data[0]?.url || '';
+  /**
+   * 批量生成漫画图片
+   */
+  async generateComicImages(panels: Array<{ imagePrompt: string }>): Promise<string[]> {
+    const imageUrls: string[] = [];
+    
+    for (const panel of panels) {
+      try {
+        const url = await this.generateImage(panel.imagePrompt);
+        imageUrls.push(url);
+      } catch (error) {
+        console.error('Failed to generate panel image:', error);
+        imageUrls.push(''); // 失败时添加空字符串
+      }
+    }
+    
+    return imageUrls;
   }
 }
 
