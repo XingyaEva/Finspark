@@ -713,7 +713,7 @@ app.get('/analysis', (c) => {
                         <i class="fas fa-file-pdf mr-2"></i>导出 PDF 报告
                     </button>
                     <button id="generateComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center">
-                        <i class="fas fa-palette mr-2"></i>生成 AI 漫画
+                        <i class="fas fa-palette mr-2"></i>生成漫画解读版
                     </button>
                     <button id="viewComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center hidden">
                         <i class="fas fa-images mr-2"></i>查看漫画
@@ -907,9 +907,9 @@ app.get('/analysis', (c) => {
     <div id="comicModal" class="modal">
         <div class="card rounded-xl p-8 max-w-md mx-4 text-center">
             <div class="loading-spinner mx-auto mb-4"></div>
-            <h3 class="text-lg font-semibold gold-text mb-2">AI 漫画生成中</h3>
+            <h3 class="text-lg font-semibold gold-text mb-2">漫画解读版生成中</h3>
             <p class="text-gray-400 text-sm">正在将财报分析转化为有趣的漫画形式...</p>
-            <p class="text-gray-500 text-xs mt-2">预计需要 30-60 秒</p>
+            <p class="text-gray-500 text-xs mt-2">正在生成8页漫画，预计需要 60-90 秒</p>
         </div>
     </div>
 
@@ -1913,26 +1913,40 @@ app.get('/analysis', (c) => {
             window.open(\`/api/reports/\${currentReportId}/pdf\`, '_blank');
         }
         
-        // 生成漫画 - 动态面板数量，根据分析内容自动调整
+        // 生成漫画 - 优先检查预生成缓存，否则实时生成
         async function generateComic() {
             if (!currentReportId) {
                 alert('请等待分析完成');
                 return;
             }
             
-            // 显示加载弹窗 - 更新提示信息
+            // 显示加载弹窗
             const modal = document.getElementById('comicModal');
             modal.classList.add('active');
-            modal.querySelector('p:last-child').textContent = '正在生成商业插画风格漫画，预计需要 60-90 秒...';
+            modal.querySelector('p:last-child').textContent = '正在检查漫画缓存...';
             
             try {
+                // 1. 先检查是否已有预生成的漫画（方案B：秒级响应）
+                const checkResponse = await fetch(\`/api/reports/\${currentReportId}/comic\`);
+                const checkData = await checkResponse.json();
+                
+                if (checkData.success && checkData.comic && checkData.comic.panels?.length > 0) {
+                    // 缓存命中！秒级响应
+                    console.log('[Comic] Cache hit! Pre-generated comic found with', checkData.comic.panels.length, 'panels');
+                    document.getElementById('comicModal').classList.remove('active');
+                    displayComic(checkData.comic);
+                    return;
+                }
+                
+                // 2. 没有缓存，实时生成（方案A：快速模型30-60秒）
+                console.log('[Comic] No cache, generating in real-time...');
+                modal.querySelector('p:last-child').textContent = '正在生成8页漫画解读版，预计需要 30-60 秒...';
+                
                 const headers = {
                     'Content-Type': 'application/json',
                     ...getAuthHeaders()
                 };
                 
-                // 不指定 panelCount，让后端根据分析内容动态决定
-                // style: 'business' 表示商业插画风格
                 const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
                     method: 'POST',
                     headers,
@@ -1945,15 +1959,13 @@ app.get('/analysis', (c) => {
                 
                 if (data.success) {
                     displayComic(data.comic);
-                    // 显示生成信息
-                    console.log('Comic generated with', data.comic.panels?.length || 0, 'panels');
+                    console.log('[Comic] Generated with', data.comic.panels?.length || 0, 'panels');
                 } else {
-                    console.log('Comic generation failed, trying text version:', data.error);
-                    // 尝试文字版漫画
+                    console.log('[Comic] Generation failed, trying text version:', data.error);
                     generateComicText();
                 }
             } catch (error) {
-                console.error('Generate comic error:', error);
+                console.error('[Comic] Generate error:', error);
                 document.getElementById('comicModal').classList.remove('active');
                 generateComicText();
             }

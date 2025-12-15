@@ -5,9 +5,10 @@ import { createVectorEngineService } from '../services/vectorengine';
 import { createTushareService } from '../services/tushare';
 import { createStockDBService } from '../services/stockdb';
 import { createReportsService } from '../services/reports';
+import { createComicService } from '../services/comic';
 import { createOrchestrator } from '../agents/orchestrator';
 import { optionalAuthMiddleware } from '../middleware/auth';
-import type { Bindings, StartAnalysisRequest, AnalysisProgress } from '../types';
+import type { Bindings, StartAnalysisRequest, AnalysisProgress, AnalysisReport } from '../types';
 
 const api = new Hono<{ Bindings: Bindings }>();
 
@@ -371,6 +372,8 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
 
     // 保存缓存和服务引用供 waitUntil 使用
     const cache = c.env.CACHE;
+    const db = c.env.DB;
+    const vectorEngineApiKey = c.env.VECTORENGINE_API_KEY;
     const currentReportsService = reportsService;
 
     // 创建编排器并开始分析 - 带进度回调
@@ -433,6 +436,68 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
           await cache.delete(pendingKey);
           
           console.log(`[Cache Update] Analysis ${reportId} for ${body.companyCode} cached for 24h`);
+          
+          // ============ 方案B: 漫画预生成 ============
+          // 分析完成后自动在后台生成漫画，让后续用户可以立即查看
+          try {
+            console.log(`[Comic Pre-gen] Starting comic pre-generation for report ${reportId}`);
+            
+            const comicService = createComicService(vectorEngineApiKey);
+            const reportData = { 
+              ...result, 
+              companyName: companyName,
+              companyCode: body.companyCode,
+            } as Partial<AnalysisReport>;
+            
+            const comicResult = await comicService.generateComic(reportData);
+            
+            if (comicResult.success && comicResult.comic) {
+              // 处理面板数据：将Base64图片存储到KV
+              const processedPanels = await Promise.all(
+                comicResult.comic.panels.map(async (panel, index) => {
+                  const imageUrl = panel.imageUrl;
+                  
+                  if (imageUrl && imageUrl.startsWith('data:image/')) {
+                    const imageKey = `comic:${reportId}:panel:${index}`;
+                    try {
+                      await cache.put(imageKey, imageUrl, { expirationTtl: 86400 });
+                      return { ...panel, imageUrl: `kv:${imageKey}`, imageBase64Stored: true };
+                    } catch (kvError) {
+                      console.error(`[Comic Pre-gen] Failed to store panel ${index} to KV:`, kvError);
+                      return { ...panel, imageUrl: `https://via.placeholder.com/512x512/1a1a2e/d4af37?text=Panel+${index + 1}` };
+                    }
+                  }
+                  return panel;
+                })
+              );
+              
+              // 保存漫画到数据库
+              if (db) {
+                await db.prepare(`
+                  INSERT INTO comic_reports (report_id, user_id, company_code, company_name, style, summary, panels_json, status)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
+                `).bind(
+                  reportId,
+                  null, // userId
+                  body.companyCode,
+                  companyName,
+                  comicResult.comic.style || 'business',
+                  comicResult.comic.summary || '',
+                  JSON.stringify({ ...processedPanels.map((p, i) => ({ ...p, order: i + 1 })) })
+                ).run();
+                
+                // 更新报告的漫画状态
+                await currentReportsService.updateComicStatus(reportId, 'completed');
+                
+                console.log(`[Comic Pre-gen] Comic pre-generated successfully for report ${reportId}, ${processedPanels.length} panels`);
+              }
+            } else {
+              console.log(`[Comic Pre-gen] Comic generation failed for report ${reportId}: ${comicResult.error}`);
+            }
+          } catch (comicError) {
+            // 漫画预生成失败不影响主流程
+            console.error(`[Comic Pre-gen] Error pre-generating comic for report ${reportId}:`, comicError);
+          }
         } else {
           await cache.put(
             `analysis:${reportId}`,

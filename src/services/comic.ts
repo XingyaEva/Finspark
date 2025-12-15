@@ -6,7 +6,11 @@ import { COMIC_PROMPTS } from '../agents/prompts';
 import type { AnalysisReport, ComicData, ComicPanel } from '../types';
 
 // 图片生成模型
-const IMAGE_MODEL = 'gemini-3-pro-image-preview';
+// 可选模型：
+// - 'gemini-3-pro-image-preview': 高质量但慢 (30-90s/张)
+// - 'flux-schnell': 快速生成 (3-5s/张)，质量稍低但足够好
+// - 'dall-e-3': 中等速度 (10-15s/张)
+const IMAGE_MODEL = 'flux-schnell';  // 使用快速模型优化用户体验
 const SCRIPT_MODEL = 'gemini-2.5-flash';
 
 export interface ComicGenerationConfig {
@@ -45,14 +49,22 @@ export interface ComicGenerationResult {
   error?: string;
 }
 
-// 固定4格漫画面板（信息图表漫画风格最佳布局）
-// 4格分别为：公司介绍、市场表现、财务分析、投资结论
+// 固定8格漫画面板 - 展示各Agent分析结果
+// 8格分别对应不同的分析Agent：
+// 1. 公司介绍 - 基本信息
+// 2. PROFITABILITY - 盈利能力分析
+// 3. BALANCE_SHEET - 资产负债分析
+// 4. CASH_FLOW - 现金流分析
+// 5. EARNINGS_QUALITY - 盈利质量评估
+// 6. RISK - 风险评估
+// 7. BUSINESS_INSIGHT - 业务洞察
+// 8. FINAL_CONCLUSION - 投资结论
 function determinePanelCount(_report: Partial<AnalysisReport>): { min: number; max: number; recommended: number } {
-  // 固定4格，保证信息密度和可读性
+  // 固定8格，展示完整的Agent分析结果
   return {
-    min: 4,
-    max: 4,
-    recommended: 4
+    min: 8,
+    max: 8,
+    recommended: 8
   };
 }
 
@@ -232,40 +244,95 @@ ${analysisData}
   }
   
   /**
-   * 准备分析数据摘要
+   * 准备分析数据摘要 - 8格漫画版本，包含所有Agent数据
    */
   private prepareAnalysisData(report: Partial<AnalysisReport>): string {
     const parts: string[] = [];
     
+    // 基本信息
+    parts.push(`【公司基本信息】`);
     parts.push(`公司名称：${report.companyName || '未知'}`);
     parts.push(`股票代码：${report.companyCode || '未知'}`);
+    parts.push(`报告类型：${report.reportType || '年报'}`);
+    parts.push(`报告期：${report.reportPeriod || '最新'}`);
     
-    // 盈利能力
+    // Agent 1: 盈利能力 PROFITABILITY
     if (report.profitabilityResult) {
       const p = report.profitabilityResult;
-      parts.push(`\n【盈利能力】`);
-      if (p.summary?.revenueGrowth) parts.push(`营收增长：${p.summary.revenueGrowth}`);
+      parts.push(`\n【Agent: 盈利能力分析 PROFITABILITY】`);
+      if (p.summary?.revenueGrowth) parts.push(`营收增长率：${p.summary.revenueGrowth}`);
       if (p.summary?.grossMargin) parts.push(`毛利率：${p.summary.grossMargin}`);
       if (p.summary?.netMargin) parts.push(`净利率：${p.summary.netMargin}`);
-      if (p.summary?.oneSentence) parts.push(`总结：${p.summary.oneSentence}`);
+      if (p.summary?.profitTrend) parts.push(`盈利趋势：${p.summary.profitTrend}`);
+      if (p.summary?.sustainability) parts.push(`可持续性：${p.summary.sustainability}`);
+      if (p.summary?.oneSentence) parts.push(`核心结论：${p.summary.oneSentence}`);
     }
     
-    // 风险评估
+    // Agent 2: 资产负债 BALANCE_SHEET
+    if (report.balanceSheetResult) {
+      const b = report.balanceSheetResult;
+      parts.push(`\n【Agent: 资产负债分析 BALANCE_SHEET】`);
+      if (b.summary?.debtRatio) parts.push(`资产负债率：${b.summary.debtRatio}`);
+      if (b.summary?.currentRatio) parts.push(`流动比率：${b.summary.currentRatio}`);
+      if (b.summary?.quickRatio) parts.push(`速动比率：${b.summary.quickRatio}`);
+      if (b.summary?.financialHealth) parts.push(`财务健康度：${b.summary.financialHealth}`);
+      if (b.summary?.leverageRisk) parts.push(`杠杆风险：${b.summary.leverageRisk}`);
+      if (b.summary?.oneSentence) parts.push(`核心结论：${b.summary.oneSentence}`);
+    }
+    
+    // Agent 3: 现金流 CASH_FLOW
+    if (report.cashFlowResult) {
+      const c = report.cashFlowResult;
+      parts.push(`\n【Agent: 现金流分析 CASH_FLOW】`);
+      if (c.summary?.operatingCashFlow) parts.push(`经营现金流：${c.summary.operatingCashFlow}`);
+      if (c.summary?.freeCashFlow) parts.push(`自由现金流：${c.summary.freeCashFlow}`);
+      if (c.summary?.cashFlowQuality) parts.push(`现金流质量：${c.summary.cashFlowQuality}`);
+      if (c.summary?.cashFlowTrend) parts.push(`现金流趋势：${c.summary.cashFlowTrend}`);
+      if (c.summary?.oneSentence) parts.push(`核心结论：${c.summary.oneSentence}`);
+    }
+    
+    // Agent 4: 盈利质量 EARNINGS_QUALITY
+    if (report.earningsQualityResult) {
+      const e = report.earningsQualityResult;
+      parts.push(`\n【Agent: 盈利质量分析 EARNINGS_QUALITY】`);
+      if (e.summary?.earningsQuality) parts.push(`盈利质量等级：${e.summary.earningsQuality}`);
+      if (e.summary?.cashConversion) parts.push(`现金转换率：${e.summary.cashConversion}`);
+      if (e.summary?.sustainability) parts.push(`可持续性：${e.summary.sustainability}`);
+      if (e.summary?.oneSentence) parts.push(`核心结论：${e.summary.oneSentence}`);
+    }
+    
+    // Agent 5: 风险评估 RISK
     if (report.riskResult) {
       const r = report.riskResult;
-      parts.push(`\n【风险评估】`);
+      parts.push(`\n【Agent: 风险评估 RISK】`);
+      if (r.summary?.overallRisk) parts.push(`综合风险等级：${r.summary.overallRisk}`);
       if (r.summary?.debtRisk) parts.push(`负债风险：${r.summary.debtRisk}`);
-      if (r.summary?.overallRisk) parts.push(`综合风险：${r.summary.overallRisk}`);
-      if (r.summary?.oneSentence) parts.push(`总结：${r.summary.oneSentence}`);
+      if (r.summary?.liquidityRisk) parts.push(`流动性风险：${r.summary.liquidityRisk}`);
+      if (r.summary?.operationalRisk) parts.push(`经营风险：${r.summary.operationalRisk}`);
+      if (r.summary?.oneSentence) parts.push(`核心结论：${r.summary.oneSentence}`);
+      if (r.keyRisks?.length) {
+        parts.push(`主要风险点：${r.keyRisks.slice(0, 3).join('、')}`);
+      }
     }
     
-    // 最终结论
+    // Agent 6: 业务洞察 BUSINESS_INSIGHT
+    if (report.businessInsightResult) {
+      const bi = report.businessInsightResult;
+      parts.push(`\n【Agent: 业务洞察 BUSINESS_INSIGHT】`);
+      if (bi.summary?.competitiveAdvantage) parts.push(`竞争优势：${bi.summary.competitiveAdvantage}`);
+      if (bi.summary?.industryPosition) parts.push(`行业地位：${bi.summary.industryPosition}`);
+      if (bi.summary?.growthPotential) parts.push(`增长潜力：${bi.summary.growthPotential}`);
+      if (bi.summary?.oneSentence) parts.push(`核心结论：${bi.summary.oneSentence}`);
+    }
+    
+    // Agent 7: 最终结论 FINAL_CONCLUSION
     if (report.finalConclusion) {
       const f = report.finalConclusion;
-      parts.push(`\n【投资结论】`);
+      parts.push(`\n【Agent: 投资结论 FINAL_CONCLUSION】`);
       if (f.summary?.score) parts.push(`综合评分：${f.summary.score}/100`);
       if (f.summary?.recommendation) parts.push(`投资建议：${f.summary.recommendation}`);
       if (f.summary?.suitableInvestorType) parts.push(`适合投资者：${f.summary.suitableInvestorType}`);
+      if (f.summary?.timeHorizon) parts.push(`建议持有期：${f.summary.timeHorizon}`);
       if (f.keyTakeaways?.length) {
         parts.push(`关键要点：`);
         f.keyTakeaways.slice(0, 5).forEach((t: string, i: number) => {
