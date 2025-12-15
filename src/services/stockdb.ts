@@ -84,12 +84,11 @@ export class StockDBService {
   /**
    * 从本地 D1 数据库搜索
    * 支持模糊搜索：股票名称、代码、行业
-   * 优先使用 LIKE 查询（对中文支持更好）
+   * 多字符搜索时拆分字符进行OR匹配
    */
   private async searchFromDB(keyword: string, limit: number): Promise<StockSearchResult[]> {
     try {
-      // 使用 LIKE 查询（对中文支持更好）
-      // 优先级：热门股票 > 搜索次数
+      // 第一步：精确包含搜索
       const likeQuery = `
         SELECT ts_code, name, industry, market
         FROM stocks
@@ -109,7 +108,60 @@ export class StockDBService {
           market: string | null;
         }>();
       
-      // 如果 LIKE 没有结果，尝试 FTS5（对英文/拼音可能更好）
+      // 第二步：如果结果不足且关键词是多个汉字，拆分搜索
+      if ((!results.results || results.results.length < 5) && keyword.length >= 2 && /[\u4e00-\u9fa5]/.test(keyword)) {
+        // 拆分每个字符进行搜索
+        const chars = keyword.split('');
+        const conditions = chars.map(() => 'name LIKE ?').join(' OR ');
+        const expandedQuery = `
+          SELECT ts_code, name, industry, market,
+            (${chars.map(() => '(CASE WHEN name LIKE ? THEN 1 ELSE 0 END)').join(' + ')}) as match_score
+          FROM stocks
+          WHERE list_status = 'L'
+            AND (${conditions})
+          ORDER BY match_score DESC, is_hot DESC, search_count DESC
+          LIMIT ?
+        `;
+        
+        // 构建参数：每个字符需要两次（一次用于 CASE，一次用于 WHERE）
+        const params: string[] = [];
+        for (const char of chars) {
+          params.push(`%${char}%`); // for CASE
+        }
+        for (const char of chars) {
+          params.push(`%${char}%`); // for WHERE
+        }
+        params.push(String(limit));
+        
+        try {
+          const expandedResults = await this.db.prepare(expandedQuery)
+            .bind(...params)
+            .all<{
+              ts_code: string;
+              name: string;
+              industry: string | null;
+              market: string | null;
+              match_score: number;
+            }>();
+          
+          // 合并结果，去重，优先保留精确匹配
+          const seen = new Set((results.results || []).map(r => r.ts_code));
+          const merged = [...(results.results || [])];
+          
+          for (const r of (expandedResults.results || [])) {
+            if (!seen.has(r.ts_code)) {
+              seen.add(r.ts_code);
+              merged.push(r);
+            }
+          }
+          
+          results = { ...results, results: merged.slice(0, limit) };
+        } catch (expandError) {
+          console.warn('Expanded search failed:', expandError);
+        }
+      }
+      
+      // 第三步：如果还是没有结果，尝试 FTS5（对英文/拼音）
       if ((!results.results || results.results.length === 0) && /^[a-zA-Z0-9]+$/.test(keyword)) {
         try {
           const ftsQuery = `
