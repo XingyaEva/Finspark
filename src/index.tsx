@@ -721,21 +721,85 @@ app.get('/analysis', (c) => {
                     </div>
                 </div>
 
-                <!-- 详细分析结果 -->
-                <div class="grid md:grid-cols-2 gap-6">
-                    <div id="profitabilityCard" class="card rounded-xl p-6">
-                        <h3 class="text-lg font-semibold gold-text mb-4">
-                            <i class="fas fa-chart-line mr-2"></i>盈利能力分析
-                        </h3>
-                        <div id="profitabilityContent" class="text-gray-300 text-sm"></div>
+                <!-- 财报数据分析（原盈利能力分析，全宽展示） -->
+                <div id="profitabilityCard" class="card rounded-xl p-6 mb-6 border-l-4 border-blue-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-file-invoice-dollar mr-2"></i>财报数据分析
+                        </h2>
+                        <div id="reportPeriodBadge" class="text-xs text-gray-400 bg-gray-800 px-3 py-1 rounded-full">
+                            <!-- 财报年份来源 -->
+                        </div>
                     </div>
                     
-                    <div id="riskCard" class="card rounded-xl p-6">
-                        <h3 class="text-lg font-semibold gold-text mb-4">
-                            <i class="fas fa-shield-alt mr-2"></i>风险评估
-                        </h3>
-                        <div id="riskContent" class="text-gray-300 text-sm"></div>
+                    <!-- 核心指标概览 -->
+                    <div id="financialMetricsOverview" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                        <!-- 动态填充核心指标 -->
                     </div>
+                    
+                    <!-- 三大报表分析卡片 -->
+                    <div class="grid md:grid-cols-3 gap-4 mb-6">
+                        <!-- 利润表分析 -->
+                        <div class="bg-gray-800/60 rounded-lg p-4 border border-gray-700 hover:border-green-600/50 transition">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-chart-line text-green-400 mr-2"></i>
+                                <h3 class="font-semibold text-green-400">利润表分析</h3>
+                            </div>
+                            <div id="incomeStatementContent" class="text-sm text-gray-300"></div>
+                        </div>
+                        
+                        <!-- 资产负债表分析 -->
+                        <div class="bg-gray-800/60 rounded-lg p-4 border border-gray-700 hover:border-blue-600/50 transition">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-balance-scale text-blue-400 mr-2"></i>
+                                <h3 class="font-semibold text-blue-400">资产负债表分析</h3>
+                            </div>
+                            <div id="balanceSheetContent" class="text-sm text-gray-300"></div>
+                        </div>
+                        
+                        <!-- 现金流量表分析 -->
+                        <div class="bg-gray-800/60 rounded-lg p-4 border border-gray-700 hover:border-purple-600/50 transition">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-money-bill-wave text-purple-400 mr-2"></i>
+                                <h3 class="font-semibold text-purple-400">现金流量表分析</h3>
+                            </div>
+                            <div id="cashFlowContent" class="text-sm text-gray-300"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- 三表联动分析 -->
+                    <div id="threeStatementLinkage" class="bg-gray-800/40 rounded-lg p-4 border border-orange-600/30 mb-4">
+                        <div class="flex items-center mb-3">
+                            <i class="fas fa-link text-orange-400 mr-2"></i>
+                            <h3 class="font-semibold text-orange-400">三表联动分析</h3>
+                            <span class="ml-2 text-xs text-gray-500">（盈利质量验证）</span>
+                        </div>
+                        <div id="linkageContent" class="text-sm text-gray-300"></div>
+                    </div>
+                    
+                    <!-- 专业深度解读展开区域 -->
+                    <details class="group">
+                        <summary class="cursor-pointer text-sm gold-text hover:underline flex items-center">
+                            <i class="fas fa-chevron-right mr-1 group-open:rotate-90 transition-transform"></i>
+                            查看专业深度解读
+                        </summary>
+                        <div id="financialDetailedContent" class="mt-4 space-y-4 border-t border-gray-700 pt-4">
+                            <!-- 动态填充详细内容 -->
+                        </div>
+                    </details>
+                </div>
+                
+                <!-- 风险评估（移到财报分析下方，全宽展示） -->
+                <div id="riskCard" class="card rounded-xl p-6 mb-6 border-l-4 border-red-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-shield-alt mr-2"></i>风险评估
+                        </h2>
+                        <div id="overallRiskBadge" class="px-4 py-1 rounded-full text-sm font-semibold">
+                            <!-- 综合风险等级 -->
+                        </div>
+                    </div>
+                    <div id="riskContent" class="text-gray-300 text-sm"></div>
                 </div>
 
                 <!-- 关键要点 -->
@@ -924,157 +988,11 @@ app.get('/analysis', (c) => {
             // ========== 商业模式与护城河分析 ==========
             displayBusinessModelAnalysis(report);
             
-            // 盈利能力分析 - 支持深度分析格式
-            const profitability = report.profitabilityResult || {};
-            const pSummary = profitability.summary || profitability;
-            const pDetail = profitability.detailedAnalysis;
+            // ========== 财报数据分析 ==========
+            displayFinancialAnalysis(report);
             
-            let profitabilityHtml = '';
-            if (pSummary.revenueGrowth || pSummary.grossMargin) {
-                profitabilityHtml = \`
-                    <!-- 摘要指标 -->
-                    <div class="grid grid-cols-2 gap-3 mb-4">
-                        <div class="bg-gray-800/30 p-3 rounded-lg">
-                            <div class="text-xs text-gray-500">营收增长</div>
-                            <div class="text-lg font-semibold gold-text">\${pSummary.revenueGrowth || '--'}</div>
-                        </div>
-                        <div class="bg-gray-800/30 p-3 rounded-lg">
-                            <div class="text-xs text-gray-500">毛利率</div>
-                            <div class="text-lg font-semibold gold-text">\${pSummary.grossMargin || '--'}</div>
-                        </div>
-                        <div class="bg-gray-800/30 p-3 rounded-lg">
-                            <div class="text-xs text-gray-500">净利率</div>
-                            <div class="text-lg font-semibold gold-text">\${pSummary.netMargin || '--'}</div>
-                        </div>
-                        <div class="bg-gray-800/30 p-3 rounded-lg">
-                            <div class="text-xs text-gray-500">可持续性</div>
-                            <div class="text-lg font-semibold \${pSummary.sustainability === '高' ? 'text-green-400' : 'text-yellow-400'}">\${pSummary.sustainability || '--'}</div>
-                        </div>
-                    </div>
-                    <!-- 一句话总结 -->
-                    <p class="text-gray-300 mb-3">\${pSummary.oneSentence || pSummary.summary || ''}</p>
-                \`;
-                
-                // 如果有详细分析，添加可展开区域
-                if (pDetail) {
-                    profitabilityHtml += \`
-                    <details class="mt-4">
-                        <summary class="cursor-pointer text-sm gold-text hover:underline">
-                            <i class="fas fa-chevron-right mr-1"></i>查看详细分析
-                        </summary>
-                        <div class="mt-3 space-y-3 text-sm text-gray-400 border-t border-gray-700 pt-3">
-                            \${pDetail.revenueAnalysis ? \`
-                            <div>
-                                <div class="font-semibold text-gray-300 mb-1">营收分析</div>
-                                <p>\${pDetail.revenueAnalysis.trend || ''}</p>
-                                \${pDetail.revenueAnalysis.drivers ? \`<p class="mt-1">\${pDetail.revenueAnalysis.drivers}</p>\` : ''}
-                            </div>
-                            \` : ''}
-                            \${pDetail.profitabilityAnalysis ? \`
-                            <div>
-                                <div class="font-semibold text-gray-300 mb-1">盈利能力分析</div>
-                                <p>\${pDetail.profitabilityAnalysis.grossMarginTrend || ''}</p>
-                                \${pDetail.profitabilityAnalysis.costControl ? \`<p class="mt-1">\${pDetail.profitabilityAnalysis.costControl}</p>\` : ''}
-                            </div>
-                            \` : ''}
-                            \${pDetail.competitivePosition ? \`
-                            <div>
-                                <div class="font-semibold text-gray-300 mb-1">竞争地位</div>
-                                <p>\${pDetail.competitivePosition.industryComparison || ''}</p>
-                                \${pDetail.competitivePosition.moat ? \`<p class="mt-1 text-green-400">护城河: \${pDetail.competitivePosition.moat}</p>\` : ''}
-                            </div>
-                            \` : ''}
-                        </div>
-                    </details>
-                    \`;
-                }
-            } else if (profitability.rawResult) {
-                profitabilityHtml = '<p class="text-gray-400">分析数据已获取，正在处理中...</p>';
-            } else {
-                profitabilityHtml = '<p class="text-gray-400">暂无分析</p>';
-            }
-            document.getElementById('profitabilityContent').innerHTML = profitabilityHtml;
-            
-            // 风险评估 - 支持深度分析格式
-            const risk = report.riskResult || {};
-            const rSummary = risk.summary || risk;
-            const rDetail = risk.detailedAnalysis;
-            
-            const parseRisk = (val) => {
-                if (!val) return '--';
-                return val.replace(/^(负债风险|流动性风险|运营风险|综合风险评级)[：:]/g, '').trim();
-            };
-            
-            const getRiskColor = (level) => {
-                if (level === '安全' || level === 'low') return 'text-green-400';
-                if (level === '适中' || level === 'moderate') return 'text-yellow-400';
-                return 'text-red-400';
-            };
-            
-            let riskHtml = '';
-            if (rSummary.overallRisk || rSummary.debtRisk) {
-                riskHtml = \`
-                    <!-- 风险指标 -->
-                    <div class="space-y-2 mb-4">
-                        <div class="flex justify-between items-center p-2 bg-gray-800/30 rounded">
-                            <span class="text-gray-400">负债风险</span>
-                            <span class="\${getRiskColor(parseRisk(rSummary.debtRisk))}">\${parseRisk(rSummary.debtRisk)}</span>
-                        </div>
-                        <div class="flex justify-between items-center p-2 bg-gray-800/30 rounded">
-                            <span class="text-gray-400">流动性风险</span>
-                            <span class="\${getRiskColor(parseRisk(rSummary.liquidityRisk))}">\${parseRisk(rSummary.liquidityRisk)}</span>
-                        </div>
-                        <div class="flex justify-between items-center p-2 bg-gray-800/30 rounded">
-                            <span class="text-gray-400">运营风险</span>
-                            <span class="\${getRiskColor(parseRisk(rSummary.operationalRisk))}">\${parseRisk(rSummary.operationalRisk)}</span>
-                        </div>
-                        <div class="flex justify-between items-center p-3 bg-gray-800/50 rounded-lg border border-gray-700">
-                            <span class="font-semibold">综合风险</span>
-                            <span class="font-bold \${getRiskColor(parseRisk(rSummary.overallRisk))}">\${parseRisk(rSummary.overallRisk)}</span>
-                        </div>
-                    </div>
-                    <p class="text-gray-300">\${rSummary.oneSentence || rSummary.summary || ''}</p>
-                \`;
-                
-                // 详细分析展开
-                if (rDetail) {
-                    riskHtml += \`
-                    <details class="mt-4">
-                        <summary class="cursor-pointer text-sm gold-text hover:underline">
-                            <i class="fas fa-chevron-right mr-1"></i>查看详细风险分析
-                        </summary>
-                        <div class="mt-3 space-y-3 text-sm text-gray-400 border-t border-gray-700 pt-3">
-                            \${rDetail.debtRisk?.analysis ? \`
-                            <div>
-                                <div class="font-semibold text-gray-300 mb-1">负债风险详情</div>
-                                <p>\${rDetail.debtRisk.analysis}</p>
-                            </div>
-                            \` : ''}
-                            \${rDetail.liquidityRisk?.analysis ? \`
-                            <div>
-                                <div class="font-semibold text-gray-300 mb-1">流动性风险详情</div>
-                                <p>\${rDetail.liquidityRisk.analysis}</p>
-                            </div>
-                            \` : ''}
-                            \${rDetail.marketRisk ? \`
-                            <div>
-                                <div class="font-semibold text-gray-300 mb-1">市场风险</div>
-                                <p>周期性: \${rDetail.marketRisk.cyclicality || '--'}</p>
-                                <p>竞争: \${rDetail.marketRisk.competition || '--'}</p>
-                            </div>
-                            \` : ''}
-                        </div>
-                    </details>
-                    \`;
-                }
-            } else {
-                riskHtml = \`
-                    <div class="mb-2"><span class="gold-text">负债风险:</span> --</div>
-                    <div class="mb-2"><span class="gold-text">流动性风险:</span> --</div>
-                    <div class="mb-2"><span class="gold-text">运营风险:</span> --</div>
-                \`;
-            }
-            document.getElementById('riskContent').innerHTML = riskHtml;
+            // ========== 风险评估 ==========
+            displayRiskAnalysis(report);
             
             // 关键要点 - 支持更丰富的展示
             const keyTakeaways = conclusion.keyTakeaways || [];
@@ -1359,6 +1277,491 @@ app.get('/analysis', (c) => {
             } else {
                 investmentImplEl.classList.add('hidden');
             }
+        }
+        
+        // ========== 财报数据分析显示函数 ==========
+        function displayFinancialAnalysis(report) {
+            // 获取各报表分析结果
+            const profitability = report.profitabilityResult || {};
+            const balanceSheet = report.balanceSheetResult || {};
+            const cashFlow = report.cashFlowResult || {};
+            const earningsQuality = report.earningsQualityResult || {};
+            
+            // 提取摘要和详细分析
+            const pSummary = profitability.summary || profitability;
+            const pDetail = profitability.detailedAnalysis || {};
+            const bSummary = balanceSheet.summary || balanceSheet;
+            const bDetail = balanceSheet.detailedAnalysis || {};
+            const cSummary = cashFlow.summary || cashFlow;
+            const cDetail = cashFlow.detailedAnalysis || {};
+            const eqSummary = earningsQuality.summary || earningsQuality;
+            const eqDetail = earningsQuality.detailedAnalysis || {};
+            
+            // 财报年份来源
+            const reportPeriod = report.planningResult?.reportPeriod || report.reportPeriod || '最新年报';
+            document.getElementById('reportPeriodBadge').innerHTML = \`
+                <i class="fas fa-calendar-alt mr-1"></i>数据来源: \${reportPeriod}
+            \`;
+            
+            // 核心指标概览
+            const metricsOverview = document.getElementById('financialMetricsOverview');
+            metricsOverview.innerHTML = \`
+                <div class="bg-green-900/20 p-3 rounded-lg border border-green-800/30">
+                    <div class="text-xs text-green-400 mb-1">营收增长</div>
+                    <div class="text-xl font-bold text-green-300">\${pSummary.revenueGrowth || '--'}</div>
+                </div>
+                <div class="bg-blue-900/20 p-3 rounded-lg border border-blue-800/30">
+                    <div class="text-xs text-blue-400 mb-1">资产负债率</div>
+                    <div class="text-xl font-bold text-blue-300">\${bSummary.debtRatio || '--'}</div>
+                </div>
+                <div class="bg-purple-900/20 p-3 rounded-lg border border-purple-800/30">
+                    <div class="text-xs text-purple-400 mb-1">经营现金流</div>
+                    <div class="text-xl font-bold text-purple-300">\${cSummary.operatingCashFlow || cSummary.cashFlowHealth || '--'}</div>
+                </div>
+                <div class="bg-orange-900/20 p-3 rounded-lg border border-orange-800/30">
+                    <div class="text-xs text-orange-400 mb-1">盈利质量</div>
+                    <div class="text-xl font-bold \${eqSummary.overallQuality === '高' || eqSummary.overallQuality === '优秀' ? 'text-green-300' : 'text-orange-300'}">\${eqSummary.overallQuality || '--'}</div>
+                </div>
+            \`;
+            
+            // 利润表分析卡片
+            const incomeContent = document.getElementById('incomeStatementContent');
+            incomeContent.innerHTML = \`
+                <div class="space-y-2">
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">毛利率</span>
+                        <span class="text-green-300 font-semibold">\${pSummary.grossMargin || '--'}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">净利率</span>
+                        <span class="text-green-300 font-semibold">\${pSummary.netMargin || '--'}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">可持续性</span>
+                        <span class="\${pSummary.sustainability === '高' ? 'text-green-400' : 'text-yellow-400'}">\${pSummary.sustainability || '--'}</span>
+                    </div>
+                </div>
+                \${pSummary.oneSentence ? \`<p class="text-xs text-gray-400 mt-3 italic border-t border-gray-700 pt-2">\${pSummary.oneSentence}</p>\` : ''}
+            \`;
+            
+            // 资产负债表分析卡片
+            const balanceContent = document.getElementById('balanceSheetContent');
+            balanceContent.innerHTML = \`
+                <div class="space-y-2">
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">流动比率</span>
+                        <span class="text-blue-300 font-semibold">\${bSummary.currentRatio || '--'}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">速动比率</span>
+                        <span class="text-blue-300 font-semibold">\${bSummary.quickRatio || '--'}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">财务健康</span>
+                        <span class="\${bSummary.financialHealth === '优秀' || bSummary.financialHealth === '良好' ? 'text-green-400' : 'text-yellow-400'}">\${bSummary.financialHealth || '--'}</span>
+                    </div>
+                </div>
+                \${bSummary.oneSentence ? \`<p class="text-xs text-gray-400 mt-3 italic border-t border-gray-700 pt-2">\${bSummary.oneSentence}</p>\` : ''}
+            \`;
+            
+            // 现金流量表分析卡片
+            const cashFlowContentEl = document.getElementById('cashFlowContent');
+            cashFlowContentEl.innerHTML = \`
+                <div class="space-y-2">
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">自由现金流</span>
+                        <span class="text-purple-300 font-semibold">\${cSummary.freeCashFlow || '--'}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">现金流趋势</span>
+                        <span class="\${cSummary.cashFlowTrend === '改善' ? 'text-green-400' : cSummary.cashFlowTrend === '恶化' ? 'text-red-400' : 'text-yellow-400'}">\${cSummary.cashFlowTrend || '--'}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500 text-xs">现金充裕度</span>
+                        <span class="text-purple-300">\${cSummary.cashAdequacy || '--'}</span>
+                    </div>
+                </div>
+                \${cSummary.oneSentence ? \`<p class="text-xs text-gray-400 mt-3 italic border-t border-gray-700 pt-2">\${cSummary.oneSentence}</p>\` : ''}
+            \`;
+            
+            // 三表联动分析
+            const linkageContent = document.getElementById('linkageContent');
+            const linkageAnalysis = eqDetail.threeStatementLinkage || eqSummary;
+            linkageContent.innerHTML = \`
+                <div class="grid md:grid-cols-3 gap-4 mb-3">
+                    <div class="flex items-center">
+                        <div class="w-3 h-3 rounded-full \${eqSummary.cashEarningsRatio === '健康' || eqSummary.cashEarningsMatch === '匹配' ? 'bg-green-500' : 'bg-yellow-500'} mr-2"></div>
+                        <div>
+                            <div class="text-xs text-gray-500">现金/利润匹配</div>
+                            <div class="text-sm \${eqSummary.cashEarningsRatio === '健康' || eqSummary.cashEarningsMatch === '匹配' ? 'text-green-400' : 'text-yellow-400'}">\${eqSummary.cashEarningsRatio || eqSummary.cashEarningsMatch || '--'}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center">
+                        <div class="w-3 h-3 rounded-full \${eqSummary.revenueQuality === '高' || eqSummary.revenueQuality === '真实' ? 'bg-green-500' : 'bg-yellow-500'} mr-2"></div>
+                        <div>
+                            <div class="text-xs text-gray-500">营收质量</div>
+                            <div class="text-sm \${eqSummary.revenueQuality === '高' || eqSummary.revenueQuality === '真实' ? 'text-green-400' : 'text-yellow-400'}">\${eqSummary.revenueQuality || '--'}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center">
+                        <div class="w-3 h-3 rounded-full \${eqSummary.financialManipulationRisk === '低' ? 'bg-green-500' : eqSummary.financialManipulationRisk === '中' ? 'bg-yellow-500' : 'bg-red-500'} mr-2"></div>
+                        <div>
+                            <div class="text-xs text-gray-500">财务操纵风险</div>
+                            <div class="text-sm \${eqSummary.financialManipulationRisk === '低' ? 'text-green-400' : eqSummary.financialManipulationRisk === '中' ? 'text-yellow-400' : 'text-red-400'}">\${eqSummary.financialManipulationRisk || '--'}</div>
+                        </div>
+                    </div>
+                </div>
+                \${eqSummary.oneSentence ? \`<p class="text-sm text-gray-300 italic">\${eqSummary.oneSentence}</p>\` : ''}
+                \${linkageAnalysis.profitCashConsistency ? \`<p class="text-xs text-gray-500 mt-2">利润现金一致性: \${linkageAnalysis.profitCashConsistency}</p>\` : ''}
+            \`;
+            
+            // 专业深度解读
+            const detailedContent = document.getElementById('financialDetailedContent');
+            let detailHtml = '';
+            
+            // 利润表深度分析
+            if (pDetail.revenueAnalysis || pDetail.profitabilityAnalysis) {
+                detailHtml += \`
+                <div class="bg-green-900/10 p-4 rounded-lg border border-green-800/30">
+                    <h4 class="font-semibold text-green-400 mb-3 flex items-center">
+                        <i class="fas fa-chart-line mr-2"></i>利润表深度分析
+                    </h4>
+                    \${pDetail.revenueAnalysis ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>营收分析
+                        </div>
+                        \${pDetail.revenueAnalysis.trend ? \`<p class="text-gray-300 text-sm mb-2">\${pDetail.revenueAnalysis.trend}</p>\` : ''}
+                        \${pDetail.revenueAnalysis.drivers ? \`<p class="text-gray-400 text-sm mb-2"><strong>驱动因素:</strong> \${pDetail.revenueAnalysis.drivers}</p>\` : ''}
+                        \${pDetail.revenueAnalysis.quality ? \`<p class="text-gray-400 text-sm"><strong>营收质量:</strong> \${pDetail.revenueAnalysis.quality}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${pDetail.profitabilityAnalysis ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>盈利能力分析
+                        </div>
+                        \${pDetail.profitabilityAnalysis.grossMarginTrend ? \`<p class="text-gray-300 text-sm mb-2">\${pDetail.profitabilityAnalysis.grossMarginTrend}</p>\` : ''}
+                        \${pDetail.profitabilityAnalysis.netMarginTrend ? \`<p class="text-gray-400 text-sm mb-2">\${pDetail.profitabilityAnalysis.netMarginTrend}</p>\` : ''}
+                        \${pDetail.profitabilityAnalysis.costControl ? \`<p class="text-gray-400 text-sm"><strong>成本控制:</strong> \${pDetail.profitabilityAnalysis.costControl}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${pDetail.competitivePosition ? \`
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-green-500">
+                        <div class="text-xs text-gray-500 mb-1">竞争地位</div>
+                        <p class="text-sm text-gray-300">\${pDetail.competitivePosition.industryComparison || ''}</p>
+                        \${pDetail.competitivePosition.pricingPower ? \`<p class="text-xs text-green-400 mt-1">定价能力: \${pDetail.competitivePosition.pricingPower}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${profitability.keyMetrics && profitability.keyMetrics.length > 0 ? \`
+                    <div class="mt-4">
+                        <div class="text-xs text-gray-500 mb-2">关键指标对比</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            \${profitability.keyMetrics.slice(0, 4).map(m => \`
+                            <div class="bg-gray-800/30 p-2 rounded text-xs">
+                                <div class="text-gray-500">\${m.name}</div>
+                                <div class="text-green-300 font-semibold">\${m.value}</div>
+                                <div class="text-gray-600">基准: \${m.benchmark || '--'}</div>
+                            </div>
+                            \`).join('')}
+                        </div>
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            // 资产负债表深度分析
+            if (bDetail.assetStructure || bDetail.liabilityStructure || bDetail.capitalStructure) {
+                detailHtml += \`
+                <div class="bg-blue-900/10 p-4 rounded-lg border border-blue-800/30">
+                    <h4 class="font-semibold text-blue-400 mb-3 flex items-center">
+                        <i class="fas fa-balance-scale mr-2"></i>资产负债表深度分析
+                    </h4>
+                    \${bDetail.assetStructure ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-blue-500 rounded-full mr-2"></span>资产结构
+                        </div>
+                        \${bDetail.assetStructure.composition ? \`<p class="text-gray-300 text-sm mb-2">\${bDetail.assetStructure.composition}</p>\` : ''}
+                        \${bDetail.assetStructure.quality ? \`<p class="text-gray-400 text-sm mb-2"><strong>资产质量:</strong> \${bDetail.assetStructure.quality}</p>\` : ''}
+                        \${bDetail.assetStructure.efficiency ? \`<p class="text-gray-400 text-sm"><strong>周转效率:</strong> \${bDetail.assetStructure.efficiency}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${bDetail.liabilityStructure ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-blue-500 rounded-full mr-2"></span>负债结构
+                        </div>
+                        \${bDetail.liabilityStructure.composition ? \`<p class="text-gray-300 text-sm mb-2">\${bDetail.liabilityStructure.composition}</p>\` : ''}
+                        \${bDetail.liabilityStructure.repaymentPressure ? \`<p class="text-gray-400 text-sm mb-2"><strong>偿债压力:</strong> \${bDetail.liabilityStructure.repaymentPressure}</p>\` : ''}
+                        \${bDetail.liabilityStructure.financingCost ? \`<p class="text-gray-400 text-sm"><strong>融资成本:</strong> \${bDetail.liabilityStructure.financingCost}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${bDetail.capitalStructure ? \`
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-blue-500">
+                        <div class="text-xs text-gray-500 mb-1">资本结构</div>
+                        \${bDetail.capitalStructure.equityRatio ? \`<p class="text-sm text-gray-300">股东权益: \${bDetail.capitalStructure.equityRatio}</p>\` : ''}
+                        \${bDetail.capitalStructure.retainedEarnings ? \`<p class="text-xs text-gray-400 mt-1">留存收益: \${bDetail.capitalStructure.retainedEarnings}</p>\` : ''}
+                        \${bDetail.capitalStructure.capitalEfficiency ? \`<p class="text-xs text-blue-400 mt-1">资本效率: \${bDetail.capitalStructure.capitalEfficiency}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${balanceSheet.keyMetrics && balanceSheet.keyMetrics.length > 0 ? \`
+                    <div class="mt-4">
+                        <div class="text-xs text-gray-500 mb-2">关键指标对比</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            \${balanceSheet.keyMetrics.slice(0, 4).map(m => \`
+                            <div class="bg-gray-800/30 p-2 rounded text-xs">
+                                <div class="text-gray-500">\${m.name}</div>
+                                <div class="text-blue-300 font-semibold">\${m.value}</div>
+                                <div class="text-gray-600">基准: \${m.benchmark || '--'}</div>
+                            </div>
+                            \`).join('')}
+                        </div>
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            // 现金流量表深度分析
+            if (cDetail.operatingCashFlow || cDetail.investingCashFlow || cDetail.financingCashFlow) {
+                detailHtml += \`
+                <div class="bg-purple-900/10 p-4 rounded-lg border border-purple-800/30">
+                    <h4 class="font-semibold text-purple-400 mb-3 flex items-center">
+                        <i class="fas fa-money-bill-wave mr-2"></i>现金流量表深度分析
+                    </h4>
+                    \${cDetail.operatingCashFlow ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-purple-500 rounded-full mr-2"></span>经营活动现金流
+                        </div>
+                        \${cDetail.operatingCashFlow.trend ? \`<p class="text-gray-300 text-sm mb-2">\${cDetail.operatingCashFlow.trend}</p>\` : ''}
+                        \${cDetail.operatingCashFlow.quality ? \`<p class="text-gray-400 text-sm mb-2"><strong>现金流质量:</strong> \${cDetail.operatingCashFlow.quality}</p>\` : ''}
+                        \${cDetail.operatingCashFlow.sustainability ? \`<p class="text-gray-400 text-sm"><strong>可持续性:</strong> \${cDetail.operatingCashFlow.sustainability}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${cDetail.investingCashFlow ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-purple-500 rounded-full mr-2"></span>投资活动现金流
+                        </div>
+                        \${cDetail.investingCashFlow.capexAnalysis ? \`<p class="text-gray-300 text-sm mb-2"><strong>资本支出:</strong> \${cDetail.investingCashFlow.capexAnalysis}</p>\` : ''}
+                        \${cDetail.investingCashFlow.investmentStrategy ? \`<p class="text-gray-400 text-sm"><strong>投资策略:</strong> \${cDetail.investingCashFlow.investmentStrategy}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${cDetail.financingCashFlow ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-purple-500 rounded-full mr-2"></span>筹资活动现金流
+                        </div>
+                        \${cDetail.financingCashFlow.dividendPolicy ? \`<p class="text-gray-300 text-sm mb-2"><strong>分红政策:</strong> \${cDetail.financingCashFlow.dividendPolicy}</p>\` : ''}
+                        \${cDetail.financingCashFlow.debtManagement ? \`<p class="text-gray-400 text-sm"><strong>债务管理:</strong> \${cDetail.financingCashFlow.debtManagement}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${cDetail.freeCashFlowAnalysis ? \`
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-purple-500">
+                        <div class="text-xs text-gray-500 mb-1">自由现金流分析</div>
+                        <p class="text-sm text-gray-300">\${cDetail.freeCashFlowAnalysis.trend || cDetail.freeCashFlowAnalysis}</p>
+                        \${cDetail.freeCashFlowAnalysis.adequacy ? \`<p class="text-xs text-purple-400 mt-1">充裕度: \${cDetail.freeCashFlowAnalysis.adequacy}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            // 三表联动深度分析
+            if (eqDetail.threeStatementLinkage || eqDetail.cashEarningsAnalysis || eqDetail.revenueQualityAnalysis) {
+                detailHtml += \`
+                <div class="bg-orange-900/10 p-4 rounded-lg border border-orange-800/30">
+                    <h4 class="font-semibold text-orange-400 mb-3 flex items-center">
+                        <i class="fas fa-link mr-2"></i>三表联动深度分析（盈利质量验证）
+                    </h4>
+                    \${eqDetail.cashEarningsAnalysis ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-orange-500 rounded-full mr-2"></span>现金利润匹配分析
+                        </div>
+                        \${eqDetail.cashEarningsAnalysis.ratio ? \`<p class="text-gray-300 text-sm mb-2"><strong>现金利润比:</strong> \${eqDetail.cashEarningsAnalysis.ratio}</p>\` : ''}
+                        \${eqDetail.cashEarningsAnalysis.analysis ? \`<p class="text-gray-400 text-sm">\${eqDetail.cashEarningsAnalysis.analysis}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${eqDetail.revenueQualityAnalysis ? \`
+                    <div class="mb-4">
+                        <div class="text-xs text-gray-500 mb-2 flex items-center">
+                            <span class="w-2 h-2 bg-orange-500 rounded-full mr-2"></span>营收质量分析
+                        </div>
+                        \${eqDetail.revenueQualityAnalysis.receivablesAnalysis ? \`<p class="text-gray-300 text-sm mb-2"><strong>应收账款:</strong> \${eqDetail.revenueQualityAnalysis.receivablesAnalysis}</p>\` : ''}
+                        \${eqDetail.revenueQualityAnalysis.concentration ? \`<p class="text-gray-400 text-sm"><strong>客户集中度:</strong> \${eqDetail.revenueQualityAnalysis.concentration}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${eqDetail.threeStatementLinkage ? \`
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-orange-500">
+                        <div class="text-xs text-gray-500 mb-1">三表联动验证</div>
+                        \${eqDetail.threeStatementLinkage.profitCashConsistency ? \`<p class="text-sm text-gray-300 mb-1">利润现金一致性: \${eqDetail.threeStatementLinkage.profitCashConsistency}</p>\` : ''}
+                        \${eqDetail.threeStatementLinkage.assetLiabilityMatch ? \`<p class="text-sm text-gray-300 mb-1">资产负债匹配: \${eqDetail.threeStatementLinkage.assetLiabilityMatch}</p>\` : ''}
+                        \${eqDetail.threeStatementLinkage.overallAssessment ? \`<p class="text-xs text-orange-400 mt-2">\${eqDetail.threeStatementLinkage.overallAssessment}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${earningsQuality.redFlags && earningsQuality.redFlags.length > 0 ? \`
+                    <div class="mt-4 p-3 bg-red-900/20 rounded border-l-2 border-red-500">
+                        <div class="text-xs text-red-400 mb-2">财务预警信号</div>
+                        <ul class="space-y-1">
+                            \${earningsQuality.redFlags.map(f => \`<li class="text-sm text-gray-400 flex items-start"><i class="fas fa-exclamation-triangle text-red-500 mr-2 mt-0.5 text-xs"></i>\${f}</li>\`).join('')}
+                        </ul>
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            detailedContent.innerHTML = detailHtml || '<p class="text-gray-500 text-sm">暂无详细分析数据，请等待分析完成</p>';
+        }
+        
+        // ========== 风险评估显示函数 ==========
+        function displayRiskAnalysis(report) {
+            const risk = report.riskResult || {};
+            const rSummary = risk.summary || risk;
+            const rDetail = risk.detailedAnalysis || {};
+            
+            const parseRisk = (val) => {
+                if (!val) return '--';
+                return val.replace(/^(负债风险|流动性风险|运营风险|综合风险评级)[：:]/g, '').trim();
+            };
+            
+            const getRiskColor = (level) => {
+                if (level === '安全' || level === 'low' || level === '低') return 'text-green-400';
+                if (level === '适中' || level === 'moderate' || level === '中') return 'text-yellow-400';
+                return 'text-red-400';
+            };
+            
+            const getRiskBgColor = (level) => {
+                if (level === '安全' || level === 'low' || level === '低') return 'bg-green-600';
+                if (level === '适中' || level === 'moderate' || level === '中') return 'bg-yellow-500';
+                return 'bg-red-500';
+            };
+            
+            // 综合风险等级徽章
+            const overallRisk = parseRisk(rSummary.overallRisk);
+            const riskBadge = document.getElementById('overallRiskBadge');
+            riskBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${getRiskBgColor(overallRisk)} text-white\`;
+            riskBadge.innerHTML = \`<i class="fas fa-shield-alt mr-1"></i>综合: \${overallRisk}\`;
+            
+            // 风险评估内容
+            const riskContent = document.getElementById('riskContent');
+            let riskHtml = '';
+            
+            if (rSummary.overallRisk || rSummary.debtRisk) {
+                riskHtml = \`
+                    <!-- 风险指标网格 -->
+                    <div class="grid md:grid-cols-4 gap-3 mb-4">
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">负债风险</div>
+                            <div class="text-lg font-semibold \${getRiskColor(parseRisk(rSummary.debtRisk))}">\${parseRisk(rSummary.debtRisk)}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">流动性风险</div>
+                            <div class="text-lg font-semibold \${getRiskColor(parseRisk(rSummary.liquidityRisk))}">\${parseRisk(rSummary.liquidityRisk)}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">运营风险</div>
+                            <div class="text-lg font-semibold \${getRiskColor(parseRisk(rSummary.operationalRisk))}">\${parseRisk(rSummary.operationalRisk)}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">杠杆风险</div>
+                            <div class="text-lg font-semibold \${getRiskColor(parseRisk(rSummary.leverageRisk))}">\${parseRisk(rSummary.leverageRisk) || '--'}</div>
+                        </div>
+                    </div>
+                    
+                    <!-- 风险摘要 -->
+                    \${rSummary.oneSentence ? \`
+                    <div class="p-3 bg-gray-800/30 rounded-lg border-l-2 border-red-500 mb-4">
+                        <p class="text-gray-300">\${rSummary.oneSentence}</p>
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 详细风险分析展开 -->
+                    <details class="group">
+                        <summary class="cursor-pointer text-sm gold-text hover:underline flex items-center">
+                            <i class="fas fa-chevron-right mr-1 group-open:rotate-90 transition-transform"></i>
+                            查看详细风险分析
+                        </summary>
+                        <div class="mt-4 space-y-4 border-t border-gray-700 pt-4">
+                            \${rDetail.debtRisk ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-red-400 mb-2 flex items-center">
+                                    <i class="fas fa-building mr-2"></i>负债风险详情
+                                </h5>
+                                \${rDetail.debtRisk.analysis ? \`<p class="text-gray-300 text-sm mb-2">\${rDetail.debtRisk.analysis}</p>\` : ''}
+                                \${rDetail.debtRisk.debtToEquity ? \`<p class="text-gray-400 text-sm">资产负债率: \${rDetail.debtRisk.debtToEquity}</p>\` : ''}
+                                \${rDetail.debtRisk.interestCoverage ? \`<p class="text-gray-400 text-sm">利息保障倍数: \${rDetail.debtRisk.interestCoverage}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            \${rDetail.liquidityRisk ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-yellow-400 mb-2 flex items-center">
+                                    <i class="fas fa-tint mr-2"></i>流动性风险详情
+                                </h5>
+                                \${rDetail.liquidityRisk.analysis ? \`<p class="text-gray-300 text-sm mb-2">\${rDetail.liquidityRisk.analysis}</p>\` : ''}
+                                \${rDetail.liquidityRisk.currentRatio ? \`<p class="text-gray-400 text-sm">流动比率: \${rDetail.liquidityRisk.currentRatio}</p>\` : ''}
+                                \${rDetail.liquidityRisk.quickRatio ? \`<p class="text-gray-400 text-sm">速动比率: \${rDetail.liquidityRisk.quickRatio}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            \${rDetail.operationalRisk ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-orange-400 mb-2 flex items-center">
+                                    <i class="fas fa-cogs mr-2"></i>运营风险详情
+                                </h5>
+                                \${rDetail.operationalRisk.analysis ? \`<p class="text-gray-300 text-sm mb-2">\${rDetail.operationalRisk.analysis}</p>\` : ''}
+                                \${rDetail.operationalRisk.inventoryRisk ? \`<p class="text-gray-400 text-sm">存货风险: \${rDetail.operationalRisk.inventoryRisk}</p>\` : ''}
+                                \${rDetail.operationalRisk.receivablesRisk ? \`<p class="text-gray-400 text-sm">应收账款风险: \${rDetail.operationalRisk.receivablesRisk}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            \${rDetail.marketRisk ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-purple-400 mb-2 flex items-center">
+                                    <i class="fas fa-chart-bar mr-2"></i>市场风险
+                                </h5>
+                                \${rDetail.marketRisk.cyclicality ? \`<p class="text-gray-300 text-sm mb-2">周期性: \${rDetail.marketRisk.cyclicality}</p>\` : ''}
+                                \${rDetail.marketRisk.competition ? \`<p class="text-gray-400 text-sm">竞争风险: \${rDetail.marketRisk.competition}</p>\` : ''}
+                                \${rDetail.marketRisk.regulation ? \`<p class="text-gray-400 text-sm">监管风险: \${rDetail.marketRisk.regulation}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            \${risk.riskFactors && risk.riskFactors.length > 0 ? \`
+                            <div class="bg-red-900/20 p-4 rounded-lg border border-red-800/30">
+                                <h5 class="font-semibold text-red-400 mb-2 flex items-center">
+                                    <i class="fas fa-exclamation-triangle mr-2"></i>主要风险因素
+                                </h5>
+                                <ul class="space-y-2">
+                                    \${risk.riskFactors.map(f => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-circle text-red-500 mr-2 mt-1.5 text-xs"></i>\${f}</li>\`).join('')}
+                                </ul>
+                            </div>
+                            \` : ''}
+                            \${risk.mitigationFactors && risk.mitigationFactors.length > 0 ? \`
+                            <div class="bg-green-900/20 p-4 rounded-lg border border-green-800/30">
+                                <h5 class="font-semibold text-green-400 mb-2 flex items-center">
+                                    <i class="fas fa-shield-alt mr-2"></i>风险缓释因素
+                                </h5>
+                                <ul class="space-y-2">
+                                    \${risk.mitigationFactors.map(f => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-check text-green-500 mr-2 mt-1"></i>\${f}</li>\`).join('')}
+                                </ul>
+                            </div>
+                            \` : ''}
+                        </div>
+                    </details>
+                \`;
+            } else {
+                riskHtml = \`
+                    <div class="grid md:grid-cols-3 gap-3">
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">负债风险:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">流动性风险:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">运营风险:</span> <span class="text-gray-400">--</span></div>
+                    </div>
+                    <p class="text-gray-500 text-sm mt-4">风险分析数据加载中...</p>
+                \`;
+            }
+            
+            riskContent.innerHTML = riskHtml;
         }
         
         // 导出 PDF
