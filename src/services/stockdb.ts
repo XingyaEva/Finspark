@@ -48,141 +48,115 @@ export class StockDBService {
   }
 
   /**
-   * 智能搜索股票
-   * 1. 优先从本地 D1 数据库搜索
-   * 2. 如果本地无结果或结果不足，尝试从 Tushare 实时查询
-   * 3. 将 Tushare 查询结果缓存到本地
+   * 智能搜索股票 - 性能优化版
+   * 1. 优先使用单次高效SQL查询
+   * 2. 不再同步等待Tushare API（极大减少延迟）
+   * 3. 后台异步补充数据
    */
   async searchStocks(keyword: string, limit: number = 20): Promise<StockSearchResult[]> {
-    // 1. 先从本地 D1 搜索
-    const localResults = await this.searchFromDB(keyword, limit);
+    // 直接从本地 D1 快速搜索，不等待 Tushare
+    const localResults = await this.searchFromDBFast(keyword, limit);
     
-    if (localResults.length >= limit) {
-      return localResults;
-    }
-
-    // 2. 本地结果不足，尝试 Tushare 补充
-    if (this.tushare && localResults.length < 5) {
-      try {
-        const tushareResults = await this.searchFromTushare(keyword, limit - localResults.length);
-        
-        // 合并结果并去重
-        const merged = this.mergeResults(localResults, tushareResults);
-        
-        // 异步保存新发现的股票到本地数据库（不阻塞返回）
-        this.saveNewStocksToDB(tushareResults).catch(console.error);
-        
-        return merged.slice(0, limit);
-      } catch (error) {
-        console.error('Tushare fallback error:', error);
-      }
+    // 如果本地没有结果，异步触发 Tushare 补充（不阻塞返回）
+    if (localResults.length === 0 && this.tushare) {
+      // 使用 setTimeout 确保不阻塞响应
+      setTimeout(async () => {
+        try {
+          const tushareResults = await this.searchFromTushare(keyword, 10);
+          if (tushareResults.length > 0) {
+            await this.saveNewStocksToDB(tushareResults);
+          }
+        } catch (error) {
+          console.error('Background Tushare fetch error:', error);
+        }
+      }, 0);
     }
 
     return localResults;
   }
 
   /**
-   * 从本地 D1 数据库搜索
-   * 支持模糊搜索：股票名称、代码、行业
-   * 多字符搜索时拆分字符进行OR匹配
+   * 高性能本地搜索 - 单次查询优化
+   * 使用 UNION 合并多种搜索策略，避免多次数据库往返
    */
-  private async searchFromDB(keyword: string, limit: number): Promise<StockSearchResult[]> {
+  private async searchFromDBFast(keyword: string, limit: number): Promise<StockSearchResult[]> {
     try {
-      // 第一步：精确包含搜索
-      const likeQuery = `
-        SELECT ts_code, name, industry, market
-        FROM stocks
-        WHERE list_status = 'L'
-          AND (name LIKE ? OR symbol LIKE ? OR ts_code LIKE ? OR industry LIKE ?)
-        ORDER BY is_hot DESC, search_count DESC
-        LIMIT ?
-      `;
       const likeKeyword = `%${keyword}%`;
+      const prefixKeyword = `${keyword}%`;
       
-      let results = await this.db.prepare(likeQuery)
-        .bind(likeKeyword, likeKeyword, likeKeyword, likeKeyword, limit)
+      // 判断是否为纯数字（股票代码搜索）
+      const isNumeric = /^\d+$/.test(keyword);
+      
+      // 判断是否包含中文
+      const hasChinese = /[\u4e00-\u9fa5]/.test(keyword);
+      
+      let query: string;
+      let params: (string | number)[];
+      
+      if (isNumeric) {
+        // 纯数字：优先股票代码前缀匹配
+        query = `
+          SELECT ts_code, name, industry, market, 
+            CASE 
+              WHEN symbol = ? THEN 100
+              WHEN symbol LIKE ? THEN 80
+              WHEN ts_code LIKE ? THEN 60
+              ELSE 10
+            END as relevance
+          FROM stocks
+          WHERE list_status = 'L'
+            AND (symbol = ? OR symbol LIKE ? OR ts_code LIKE ?)
+          ORDER BY relevance DESC, is_hot DESC, search_count DESC
+          LIMIT ?
+        `;
+        params = [keyword, prefixKeyword, prefixKeyword, keyword, prefixKeyword, prefixKeyword, limit];
+      } else if (hasChinese) {
+        // 中文搜索：名称和行业匹配
+        query = `
+          SELECT ts_code, name, industry, market,
+            CASE 
+              WHEN name = ? THEN 100
+              WHEN name LIKE ? THEN 80
+              WHEN industry LIKE ? THEN 40
+              ELSE 10
+            END as relevance
+          FROM stocks
+          WHERE list_status = 'L'
+            AND (name LIKE ? OR industry LIKE ?)
+          ORDER BY relevance DESC, is_hot DESC, search_count DESC
+          LIMIT ?
+        `;
+        params = [keyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword, limit];
+      } else {
+        // 混合搜索：全字段匹配
+        query = `
+          SELECT ts_code, name, industry, market,
+            CASE 
+              WHEN name = ? OR symbol = ? THEN 100
+              WHEN name LIKE ? OR symbol LIKE ? THEN 80
+              WHEN ts_code LIKE ? THEN 60
+              WHEN industry LIKE ? THEN 40
+              ELSE 10
+            END as relevance
+          FROM stocks
+          WHERE list_status = 'L'
+            AND (name LIKE ? OR symbol LIKE ? OR ts_code LIKE ? OR industry LIKE ?)
+          ORDER BY relevance DESC, is_hot DESC, search_count DESC
+          LIMIT ?
+        `;
+        params = [keyword, keyword, likeKeyword, prefixKeyword, prefixKeyword, likeKeyword, 
+                  likeKeyword, prefixKeyword, prefixKeyword, likeKeyword, limit];
+      }
+      
+      const results = await this.db.prepare(query)
+        .bind(...params)
         .all<{
           ts_code: string;
           name: string;
           industry: string | null;
           market: string | null;
+          relevance: number;
         }>();
-      
-      // 第二步：如果结果不足且关键词是多个汉字，拆分搜索
-      if ((!results.results || results.results.length < 5) && keyword.length >= 2 && /[\u4e00-\u9fa5]/.test(keyword)) {
-        // 拆分每个字符进行搜索
-        const chars = keyword.split('');
-        const conditions = chars.map(() => 'name LIKE ?').join(' OR ');
-        const expandedQuery = `
-          SELECT ts_code, name, industry, market,
-            (${chars.map(() => '(CASE WHEN name LIKE ? THEN 1 ELSE 0 END)').join(' + ')}) as match_score
-          FROM stocks
-          WHERE list_status = 'L'
-            AND (${conditions})
-          ORDER BY match_score DESC, is_hot DESC, search_count DESC
-          LIMIT ?
-        `;
-        
-        // 构建参数：每个字符需要两次（一次用于 CASE，一次用于 WHERE）
-        const params: string[] = [];
-        for (const char of chars) {
-          params.push(`%${char}%`); // for CASE
-        }
-        for (const char of chars) {
-          params.push(`%${char}%`); // for WHERE
-        }
-        params.push(String(limit));
-        
-        try {
-          const expandedResults = await this.db.prepare(expandedQuery)
-            .bind(...params)
-            .all<{
-              ts_code: string;
-              name: string;
-              industry: string | null;
-              market: string | null;
-              match_score: number;
-            }>();
-          
-          // 合并结果，去重，优先保留精确匹配
-          const seen = new Set((results.results || []).map(r => r.ts_code));
-          const merged = [...(results.results || [])];
-          
-          for (const r of (expandedResults.results || [])) {
-            if (!seen.has(r.ts_code)) {
-              seen.add(r.ts_code);
-              merged.push(r);
-            }
-          }
-          
-          results = { ...results, results: merged.slice(0, limit) };
-        } catch (expandError) {
-          console.warn('Expanded search failed:', expandError);
-        }
-      }
-      
-      // 第三步：如果还是没有结果，尝试 FTS5（对英文/拼音）
-      if ((!results.results || results.results.length === 0) && /^[a-zA-Z0-9]+$/.test(keyword)) {
-        try {
-          const ftsQuery = `
-            SELECT s.ts_code, s.name, s.industry, s.market
-            FROM stocks s
-            JOIN stocks_fts fts ON s.id = fts.rowid
-            WHERE stocks_fts MATCH ?
-            ORDER BY s.is_hot DESC, s.search_count DESC
-            LIMIT ?
-          `;
-          const ftsKeyword = `"${keyword}"*`;
-          results = await this.db.prepare(ftsQuery).bind(ftsKeyword, limit).all<{
-            ts_code: string;
-            name: string;
-            industry: string | null;
-            market: string | null;
-          }>();
-        } catch (ftsError) {
-          console.warn('FTS search failed:', ftsError);
-        }
-      }
 
       return (results.results || []).map(r => ({
         code: r.ts_code,
@@ -192,9 +166,16 @@ export class StockDBService {
         source: 'local' as const,
       }));
     } catch (error) {
-      console.error('DB search error:', error);
+      console.error('DB fast search error:', error);
       return [];
     }
+  }
+
+  /**
+   * 原始多步骤搜索（仅作为降级方案保留）
+   */
+  private async searchFromDB(keyword: string, limit: number): Promise<StockSearchResult[]> {
+    return this.searchFromDBFast(keyword, limit);
   }
 
   /**

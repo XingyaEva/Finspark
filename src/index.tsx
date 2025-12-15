@@ -381,12 +381,44 @@ app.get('/', (c) => {
             }
         });
         
+        // 搜索缓存系统 - 减少重复API请求
+        const searchCache = {
+            hot: null,           // 热门股票缓存
+            results: new Map(),  // 搜索结果缓存 (keyword -> results)
+            maxSize: 50,         // 最大缓存条目数
+            ttl: 5 * 60 * 1000,  // 缓存有效期5分钟
+            timestamps: new Map(), // 缓存时间戳
+            
+            get(keyword) {
+                const cached = this.results.get(keyword);
+                const timestamp = this.timestamps.get(keyword);
+                if (cached && timestamp && (Date.now() - timestamp < this.ttl)) {
+                    return cached;
+                }
+                return null;
+            },
+            
+            set(keyword, results) {
+                // LRU淘汰
+                if (this.results.size >= this.maxSize) {
+                    const oldestKey = this.results.keys().next().value;
+                    this.results.delete(oldestKey);
+                    this.timestamps.delete(oldestKey);
+                }
+                this.results.set(keyword, results);
+                this.timestamps.set(keyword, Date.now());
+            }
+        };
+        
         // 热门股票
         async function loadHotStocks() {
             try {
                 const response = await fetch('/api/stock/hot');
                 const data = await response.json();
                 if (data.success) {
+                    // 同时更新缓存
+                    searchCache.hot = data.data;
+                    
                     hotStocksContainer.innerHTML = data.data.map(stock => \`
                         <div class="stock-card rounded-xl p-4 cursor-pointer" onclick="selectStock('\${stock.code}', '\${stock.name}')">
                             <div class="text-lg font-semibold gold-text">\${stock.name}</div>
@@ -400,74 +432,113 @@ app.get('/', (c) => {
             }
         }
         
-        // 搜索股票
+        // 搜索股票 - 高性能优化版本
+        let searchAbortController = null;
+        
         async function searchStocks(keyword) {
+            keyword = keyword.trim();
+            
             if (keyword.length < 1) {
                 searchResults.classList.add('hidden');
                 return;
             }
+            
+            // 取消之前的请求
+            if (searchAbortController) {
+                searchAbortController.abort();
+            }
+            searchAbortController = new AbortController();
+            
+            // 优先检查是否是股票代码格式（立即响应，无需API）
+            const codeMatch = keyword.match(/^(\\d{6})(\\.S[HZ])?$/i);
+            if (codeMatch) {
+                const code = codeMatch[1];
+                const suffix = code.startsWith('6') ? '.SH' : '.SZ';
+                const fullCode = codeMatch[2] ? keyword.toUpperCase() : code + suffix;
+                
+                // 立即显示代码匹配结果
+                searchResults.innerHTML = \`
+                    <div class="p-4 hover:bg-white/10 cursor-pointer border-b border-gray-700" onclick="selectStock('\${fullCode}', '\${fullCode}')">
+                        <div class="font-semibold gold-text"><i class="fas fa-check-circle mr-2 text-green-400"></i>\${fullCode}</div>
+                        <div class="text-sm text-gray-400">点击直接使用此代码分析</div>
+                    </div>
+                \`;
+                searchResults.classList.remove('hidden');
+                
+                // 异步尝试获取更多信息，但用户可以直接点击
+                try {
+                    const response = await fetch(\`/api/stock/search?q=\${encodeURIComponent(keyword)}\`, {
+                        signal: searchAbortController.signal
+                    });
+                    const data = await response.json();
+                    if (data.success && data.results.length > 0) {
+                        renderSearchResults(data.results);
+                        searchCache.set(keyword, data.results);
+                    }
+                } catch (e) { /* 静默失败，用户已有可用选项 */ }
+                return;
+            }
+            
+            // 检查缓存（即时响应）
+            const cached = searchCache.get(keyword);
+            if (cached) {
+                renderSearchResults(cached);
+                return;
+            }
+            
+            // 显示简洁加载状态
+            searchResults.innerHTML = '<div class="p-3 text-gray-400 text-center text-sm"><i class="fas fa-spinner fa-spin mr-2"></i>搜索中...</div>';
+            searchResults.classList.remove('hidden');
+            
             try {
-                const response = await fetch(\`/api/stock/search?q=\${encodeURIComponent(keyword)}\`);
+                const response = await fetch(\`/api/stock/search?q=\${encodeURIComponent(keyword)}\`, {
+                    signal: searchAbortController.signal
+                });
                 const data = await response.json();
+                
                 if (data.success && data.results.length > 0) {
-                    searchResults.innerHTML = data.results.map(stock => \`
-                        <div class="p-4 hover:bg-white/10 cursor-pointer flex items-center justify-between" onclick="selectStock('\${stock.code}', '\${stock.name}')">
-                            <div><div class="font-semibold">\${stock.name}</div><div class="text-sm text-gray-400">\${stock.code}</div></div>
-                            <div class="text-xs text-gray-500">\${stock.industry || ''}</div>
-                        </div>
-                    \`).join('');
-                    searchResults.classList.remove('hidden');
+                    // 缓存结果
+                    searchCache.set(keyword, data.results);
+                    renderSearchResults(data.results);
                 } else {
-                    // 检查输入是否像股票代码
-                    const codeMatch = keyword.match(/^(\\d{6})(\\.S[HZ])?$/i);
-                    if (codeMatch) {
-                        // 自动补全股票代码格式
-                        const code = codeMatch[1];
-                        const suffix = code.startsWith('6') ? '.SH' : '.SZ';
-                        const fullCode = codeMatch[2] ? keyword.toUpperCase() : code + suffix;
+                    // 使用已缓存的热门股票推荐（不发起新请求）
+                    if (searchCache.hot && searchCache.hot.length > 0) {
                         searchResults.innerHTML = \`
-                            <div class="p-4 hover:bg-white/10 cursor-pointer" onclick="selectStock('\${fullCode}', '\${fullCode}')">
-                                <div class="font-semibold gold-text">\${fullCode}</div>
-                                <div class="text-sm text-gray-400">直接使用此代码进行分析</div>
+                            <div class="p-2 text-gray-500 text-xs border-b border-gray-700 bg-gray-800/50">
+                                <i class="fas fa-info-circle mr-1"></i>未找到 "\${keyword}"，推荐热门：
+                            </div>
+                        \` + searchCache.hot.slice(0, 5).map(stock => \`
+                            <div class="p-3 hover:bg-white/10 cursor-pointer flex items-center justify-between border-b border-gray-800/50" onclick="selectStock('\${stock.code}', '\${stock.name}')">
+                                <div><div class="font-semibold">\${stock.name}</div><div class="text-sm text-gray-400">\${stock.code}</div></div>
+                                <div class="text-xs text-gray-500">\${stock.industry || ''}</div>
+                            </div>
+                        \`).join('');
+                    } else {
+                        searchResults.innerHTML = \`
+                            <div class="p-4 text-gray-400 text-center">
+                                <p>暂无 "\${keyword}" 相关结果</p>
+                                <p class="text-xs mt-2 text-gray-500">提示：可输入股票代码（如 600519）或公司名称</p>
                             </div>
                         \`;
-                        searchResults.classList.remove('hidden');
-                    } else {
-                        // 无搜索结果时，尝试获取热门推荐
-                        try {
-                            const hotResp = await fetch('/api/stock/hot');
-                            const hotData = await hotResp.json();
-                            if (hotData.success && hotData.data.length > 0) {
-                                searchResults.innerHTML = \`
-                                    <div class="p-3 text-gray-500 text-xs border-b border-gray-700">暂无 "\${keyword}" 精确匹配，推荐热门股票：</div>
-                                \` + hotData.data.slice(0, 5).map(stock => \`
-                                    <div class="p-4 hover:bg-white/10 cursor-pointer flex items-center justify-between" onclick="selectStock('\${stock.code}', '\${stock.name}')">
-                                        <div><div class="font-semibold">\${stock.name}</div><div class="text-sm text-gray-400">\${stock.code}</div></div>
-                                        <div class="text-xs text-gray-500">\${stock.industry || ''}</div>
-                                    </div>
-                                \`).join('');
-                            } else {
-                                searchResults.innerHTML = \`
-                                    <div class="p-4 text-gray-400 text-center">
-                                        <p>暂无 "\${keyword}" 相关结果</p>
-                                        <p class="text-xs mt-2">提示：可输入股票代码（如 600519）或公司名称关键字</p>
-                                    </div>
-                                \`;
-                            }
-                        } catch (e) {
-                            searchResults.innerHTML = \`
-                                <div class="p-4 text-gray-400 text-center">
-                                    <p>暂无 "\${keyword}" 相关结果</p>
-                                    <p class="text-xs mt-2">提示：可输入股票代码（如 600519）或公司名称关键字</p>
-                                </div>
-                            \`;
-                        }
-                        searchResults.classList.remove('hidden');
                     }
+                    searchResults.classList.remove('hidden');
                 }
             } catch (error) {
-                console.error('Search error:', error);
+                if (error.name !== 'AbortError') {
+                    console.error('Search error:', error);
+                }
             }
+        }
+        
+        // 渲染搜索结果（提取为独立函数）
+        function renderSearchResults(results) {
+            searchResults.innerHTML = results.slice(0, 8).map(stock => \`
+                <div class="p-3 hover:bg-white/10 cursor-pointer flex items-center justify-between border-b border-gray-800/50" onclick="selectStock('\${stock.code}', '\${stock.name}')">
+                    <div><div class="font-semibold">\${stock.name}</div><div class="text-sm text-gray-400">\${stock.code}</div></div>
+                    <div class="text-xs text-gray-500">\${stock.industry || ''}</div>
+                </div>
+            \`).join('');
+            searchResults.classList.remove('hidden');
         }
         
         function selectStock(code, name) {
@@ -494,10 +565,11 @@ app.get('/', (c) => {
             window.location.href = \`/analysis?code=\${selectedStock.code}&name=\${encodeURIComponent(selectedStock.name)}\`;
         }
         
-        // 事件绑定
+        // 事件绑定 - 降低防抖延迟以加速响应
         searchInput.addEventListener('input', (e) => {
             clearTimeout(searchTimeout);
-            searchTimeout = setTimeout(() => searchStocks(e.target.value), 300);
+            // 150ms防抖：平衡用户体验和API调用频率
+            searchTimeout = setTimeout(() => searchStocks(e.target.value), 150);
         });
         searchInput.addEventListener('focus', () => {
             if (searchInput.value.length >= 2) searchResults.classList.remove('hidden');
