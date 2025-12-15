@@ -720,12 +720,26 @@ app.get('/analysis', (c) => {
                     </button>
                 </div>
 
-                <!-- 投资建议摘要 -->
+                <!-- 投资建议摘要（整合关键要点） -->
                 <div id="summaryCard" class="card rounded-xl p-6 mb-6">
                     <h2 class="text-xl font-bold gold-text mb-4">
                         <i class="fas fa-star mr-2"></i>投资建议摘要
                     </h2>
-                    <div id="summaryContent" class="grid md:grid-cols-4 gap-4">
+                    <!-- 核心指标区 -->
+                    <div id="summaryContent" class="grid md:grid-cols-4 gap-4 mb-6">
+                        <!-- 动态填充 -->
+                    </div>
+                    <!-- 关键要点区（整合进来） -->
+                    <div id="keyTakeawaysSection" class="border-t border-gray-700 pt-4">
+                        <h3 class="text-md font-semibold text-yellow-400 mb-3">
+                            <i class="fas fa-lightbulb mr-2"></i>核心要点
+                        </h3>
+                        <ul id="keyTakeawaysList" class="space-y-2">
+                            <!-- 动态填充 -->
+                        </ul>
+                    </div>
+                    <!-- 投资价值评估区 -->
+                    <div id="investmentAssessmentSection" class="hidden border-t border-gray-700 pt-4 mt-4">
                         <!-- 动态填充 -->
                     </div>
                 </div>
@@ -879,15 +893,7 @@ app.get('/analysis', (c) => {
                     <div id="riskContent" class="text-gray-300 text-sm"></div>
                 </div>
 
-                <!-- 关键要点 -->
-                <div id="keyTakeawaysCard" class="card rounded-xl p-6 mt-6">
-                    <h3 class="text-lg font-semibold gold-text mb-4">
-                        <i class="fas fa-key mr-2"></i>关键要点
-                    </h3>
-                    <ul id="keyTakeawaysList" class="space-y-2">
-                        <!-- 动态填充 -->
-                    </ul>
-                </div>
+                <!-- 关键要点已整合到投资建议摘要中 -->
 
                 <!-- 漫画展示区域 -->
                 <div id="comicSection" class="card rounded-xl p-6 mt-6 hidden">
@@ -1063,23 +1069,70 @@ app.get('/analysis', (c) => {
             const getRecommendation = () => conclusion.summary?.recommendation || conclusion.recommendation?.action || conclusion.recommendation || '';
             const getSuitableInvestor = () => conclusion.summary?.suitableInvestorType || conclusion.recommendation?.targetInvestor || '';
             
-            // 投资建议摘要
+            // 投资建议摘要 - 增强版，从多个Agent提取数据填充缺失值
             const summaryContent = document.getElementById('summaryContent');
+            
+            // 智能提取投资建议（从多个来源）
+            const getSmartRecommendation = () => {
+                const rec = getRecommendation();
+                if (rec && rec !== '--') return rec;
+                // 从风险评估推断
+                const riskLevel = report.riskResult?.summary?.overallRisk;
+                if (riskLevel === '低') return '建议买入';
+                if (riskLevel === '中低' || riskLevel === '较低') return '建议持有';
+                if (riskLevel === '中') return '观望';
+                if (riskLevel === '中高' || riskLevel === '较高') return '谨慎';
+                if (riskLevel === '高') return '建议回避';
+                // 从评分推断
+                const score = getScore();
+                if (score >= 85) return '强烈推荐';
+                if (score >= 70) return '建议买入';
+                if (score >= 55) return '建议持有';
+                if (score >= 40) return '观望';
+                return '谨慎';
+            };
+            
+            // 智能提取适合投资者（从多个来源）
+            const getSmartInvestor = () => {
+                const investor = getSuitableInvestor();
+                if (investor && investor !== '--') return investor;
+                // 从风险和评分推断
+                const score = getScore();
+                const riskLevel = report.riskResult?.summary?.overallRisk;
+                if (score >= 80 && (riskLevel === '低' || riskLevel === '中低')) return '稳健型投资者';
+                if (score >= 70) return '价值投资者';
+                if (score >= 55) return '平衡型投资者';
+                return '风险偏好型';
+            };
+            
+            // 智能提取估值评估（从多个来源）
+            const getSmartValuation = () => {
+                const valuation = conclusion.investmentValue?.valuationAssessment || conclusion.valuation;
+                if (valuation && valuation !== '--') return valuation;
+                // 从盈利能力和风险推断
+                const profitability = report.profitabilityResult?.summary;
+                const balance = report.balanceSheetResult?.summary;
+                if (profitability?.sustainability === '高' && balance?.financialHealth === '优秀') return '价值低估';
+                if (profitability?.sustainability === '高') return '估值合理';
+                if (profitability?.sustainability === '中') return '估值适中';
+                return '需关注估值';
+            };
+            
             summaryContent.innerHTML = \`
-                <div class="text-center p-4 bg-gray-800/50 rounded-lg">
+                <div class="text-center p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 transition">
                     <div class="text-3xl font-bold \${getScoreColor(getScore())}">\${getScore() || '--'}</div>
                     <div class="text-xs text-gray-400 mt-1">综合评分</div>
                 </div>
-                <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-lg font-semibold \${getActionColor(getRecommendation())}">\${formatAction(getRecommendation())}</div>
+                <div class="text-center p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 transition">
+                    <div class="text-lg font-semibold \${getActionColor(getSmartRecommendation())}">\${formatAction(getSmartRecommendation())}</div>
                     <div class="text-xs text-gray-400 mt-1">投资建议</div>
                 </div>
-                <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-lg font-semibold">\${formatInvestor(getSuitableInvestor())}</div>
+                <div class="text-center p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 transition">
+                    <div class="text-lg font-semibold text-blue-400">\${formatInvestor(getSmartInvestor())}</div>
                     <div class="text-xs text-gray-400 mt-1">适合投资者</div>
                 </div>
-                <div class="text-center p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-lg font-semibold">\${formatValuation(conclusion.investmentValue?.valuationAssessment)}</div>
+                <div class="text-center p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 transition">
+                    <div class="text-lg font-semibold text-purple-400">\${formatValuation(getSmartValuation())}</div>
                     <div class="text-xs text-gray-400 mt-1">估值评估</div>
                 </div>
             \`;
@@ -1093,27 +1146,35 @@ app.get('/analysis', (c) => {
             // ========== 风险评估 ==========
             displayRiskAnalysis(report);
             
-            // 关键要点 - 支持更丰富的展示
+            // 关键要点 - 整合到投资摘要区域，更紧凑专业
             const keyTakeaways = conclusion.keyTakeaways || [];
-            document.getElementById('keyTakeawaysList').innerHTML = keyTakeaways.map((item, index) => 
-                \`<li class="flex items-start p-2 \${index % 2 === 0 ? 'bg-gray-800/20' : ''} rounded">
-                    <span class="flex-shrink-0 w-6 h-6 rounded-full bg-gradient-to-r from-yellow-600 to-yellow-400 flex items-center justify-center text-black text-xs font-bold mr-3">\${index + 1}</span>
-                    <span class="text-gray-300">\${item}</span>
-                </li>\`
-            ).join('');
+            const keyTakeawaysList = document.getElementById('keyTakeawaysList');
             
-            // 添加投资价值详细评估（如果有）
+            if (keyTakeaways.length > 0) {
+                keyTakeawaysList.innerHTML = keyTakeaways.map((item, index) => 
+                    \`<li class="flex items-start p-2 \${index % 2 === 0 ? 'bg-gray-800/30' : 'bg-gray-800/10'} rounded hover:bg-gray-700/30 transition">
+                        <span class="flex-shrink-0 w-5 h-5 rounded-full bg-gradient-to-r from-yellow-600 to-yellow-400 flex items-center justify-center text-black text-xs font-bold mr-3 mt-0.5">\${index + 1}</span>
+                        <span class="text-gray-300 text-sm">\${item}</span>
+                    </li>\`
+                ).join('');
+            } else {
+                // 如果没有关键要点，隐藏该区域
+                document.getElementById('keyTakeawaysSection').classList.add('hidden');
+            }
+            
+            // 添加投资价值详细评估（整合到摘要区域）
+            const assessmentSection = document.getElementById('investmentAssessmentSection');
             if (conclusion.investmentValue?.assessment || conclusion.companyQuality?.assessment) {
-                const assessmentHtml = \`
-                    <div class="mt-4 p-4 bg-gray-800/30 rounded-lg border border-gray-700">
-                        <div class="font-semibold gold-text mb-2"><i class="fas fa-chart-pie mr-2"></i>投资价值评估</div>
-                        <p class="text-gray-300 text-sm">\${conclusion.investmentValue?.assessment || conclusion.companyQuality?.assessment || ''}</p>
-                        \${conclusion.recommendation?.rationale ? \`
-                        <p class="text-gray-400 text-sm mt-2">\${conclusion.recommendation.rationale}</p>
-                        \` : ''}
-                    </div>
+                assessmentSection.classList.remove('hidden');
+                assessmentSection.innerHTML = \`
+                    <h3 class="text-md font-semibold text-purple-400 mb-3">
+                        <i class="fas fa-chart-pie mr-2"></i>投资价值评估
+                    </h3>
+                    <p class="text-gray-300 text-sm mb-2">\${conclusion.investmentValue?.assessment || conclusion.companyQuality?.assessment || ''}</p>
+                    \${conclusion.recommendation?.rationale ? \`
+                    <p class="text-gray-400 text-sm italic">\${conclusion.recommendation.rationale}</p>
+                    \` : ''}
                 \`;
-                document.getElementById('keyTakeawaysCard').insertAdjacentHTML('beforeend', assessmentHtml);
             }
             
             // 检查是否已有漫画
