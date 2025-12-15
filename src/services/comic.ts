@@ -469,41 +469,55 @@ ${styleSuffix}`;
   }
 
   /**
-   * 从API响应内容中提取图片URL
+   * 从API响应内容中提取图片URL或Base64数据
    */
   private extractImageUrl(content: string): string | null {
-    // 1. 检查直接的HTTPS URL
+    // 1. 检查markdown图片格式 ![...](data:image/...) - Base64格式（优先）
+    const mdBase64Match = content.match(/!\[.*?\]\((data:image\/[^)]+)\)/);
+    if (mdBase64Match) {
+      console.log('[Comic] Found markdown base64 image');
+      return mdBase64Match[1];
+    }
+    
+    // 2. 检查markdown图片格式 ![...](https://...) - URL格式
+    const mdUrlMatch = content.match(/!\[.*?\]\((https?:\/\/[^)]+)\)/);
+    if (mdUrlMatch) {
+      console.log('[Comic] Found markdown URL image');
+      return mdUrlMatch[1];
+    }
+    
+    // 3. 检查直接的base64格式
+    const base64Match = content.match(/(data:image\/[a-zA-Z]+;base64,[A-Za-z0-9+/=]+)/);
+    if (base64Match) {
+      console.log('[Comic] Found direct base64 image');
+      return base64Match[1];
+    }
+    
+    // 4. 检查直接的HTTPS URL（带图片扩展名）
     const httpsUrlMatch = content.match(/https?:\/\/[^\s"'<>]+\.(png|jpg|jpeg|gif|webp)[^\s"'<>]*/i);
     if (httpsUrlMatch) {
-      return httpsUrlMatch[0].replace(/["'>]+$/, ''); // 清理尾部可能的引号
+      console.log('[Comic] Found HTTPS image URL');
+      return httpsUrlMatch[0].replace(/["'>]+$/, '');
     }
     
-    // 2. 检查markdown图片格式 ![...](url)
-    const mdMatch = content.match(/!\[.*?\]\((https?:\/\/[^)]+)\)/);
-    if (mdMatch) {
-      return mdMatch[1];
-    }
-    
-    // 3. 检查HTML img标签 <img src="url">
+    // 5. 检查HTML img标签 <img src="...">
     const imgMatch = content.match(/<img[^>]+src=["']([^"']+)["']/i);
     if (imgMatch) {
+      console.log('[Comic] Found HTML img tag');
       return imgMatch[1];
     }
     
-    // 4. 检查base64格式
-    if (content.startsWith('data:image')) {
-      return content;
-    }
-    
-    // 5. 检查JSON格式的URL
+    // 6. 检查JSON格式的URL
     const jsonUrlMatch = content.match(/["']url["']\s*:\s*["'](https?:\/\/[^"']+)["']/i);
     if (jsonUrlMatch) {
+      console.log('[Comic] Found JSON URL');
       return jsonUrlMatch[1];
     }
     
-    // 6. 检查任意HTTPS URL
+    // 7. 检查任意HTTPS URL
     const anyUrlMatch = content.match(/https?:\/\/[^\s"'<>]{10,}/i);
     if (anyUrlMatch) {
+      console.log('[Comic] Found generic HTTPS URL');
       return anyUrlMatch[0];
     }
     
