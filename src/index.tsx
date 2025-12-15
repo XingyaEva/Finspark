@@ -911,6 +911,113 @@ app.get('/analysis', (c) => {
                     </div>
                     <div id="comicSummary" class="mt-4 text-gray-400 text-sm italic"></div>
                 </div>
+                
+                <!-- 数据来源声明 -->
+                <div id="dataSourceSection" class="card rounded-xl p-6 mt-6 bg-gradient-to-br from-gray-900 to-gray-800 border border-gray-700">
+                    <h2 class="text-xl font-bold gold-text mb-2 flex items-center">
+                        <i class="fas fa-database mr-2"></i>数据来源声明
+                    </h2>
+                    <p class="text-gray-400 text-sm mb-6">本报告数据严格遵循信息来源可追溯原则，所有财务数据均来自以下权威渠道</p>
+                    
+                    <!-- 主要数据来源 -->
+                    <div class="mb-6">
+                        <h3 class="text-md font-semibold text-yellow-400 mb-4 flex items-center">
+                            <i class="fas fa-star mr-2"></i>主要数据来源（Primary Sources）
+                        </h3>
+                        <div class="space-y-3">
+                            <!-- 上海证券交易所 -->
+                            <a href="http://www.sse.com.cn/" target="_blank" class="flex items-center justify-between p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 hover:bg-gray-800 transition group">
+                                <div class="flex items-center">
+                                    <span class="px-2 py-1 bg-green-600/20 text-green-400 text-xs rounded mr-3">官方披露</span>
+                                    <div>
+                                        <div class="font-semibold text-white">上海证券交易所</div>
+                                        <div class="text-gray-400 text-sm">聚武纪官方披露的定期报告、临时公告等法定信息披露文件</div>
+                                    </div>
+                                </div>
+                                <i class="fas fa-external-link-alt text-gray-500 group-hover:text-yellow-500 transition"></i>
+                            </a>
+                            <!-- 深圳证券交易所 -->
+                            <a href="http://www.szse.cn/" target="_blank" class="flex items-center justify-between p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 hover:bg-gray-800 transition group">
+                                <div class="flex items-center">
+                                    <span class="px-2 py-1 bg-green-600/20 text-green-400 text-xs rounded mr-3">官方披露</span>
+                                    <div>
+                                        <div class="font-semibold text-white">深圳证券交易所</div>
+                                        <div class="text-gray-400 text-sm">深交所官方披露的定期报告、临时公告等法定信息披露文件</div>
+                                    </div>
+                                </div>
+                                <i class="fas fa-external-link-alt text-gray-500 group-hover:text-yellow-500 transition"></i>
+                            </a>
+                            <!-- 巨潮资讯网 -->
+                            <a href="http://www.cninfo.com.cn/" target="_blank" class="flex items-center justify-between p-4 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-yellow-600/50 hover:bg-gray-800 transition group">
+                                <div class="flex items-center">
+                                    <span class="px-2 py-1 bg-green-600/20 text-green-400 text-xs rounded mr-3">官方披露</span>
+                                    <div>
+                                        <div class="font-semibold text-white">巨潮资讯网</div>
+                                        <div class="text-gray-400 text-sm">中国证监会指定信息披露网站，提供上市公司公告原文</div>
+                                    </div>
+                                </div>
+                                <i class="fas fa-external-link-alt text-gray-500 group-hover:text-yellow-500 transition"></i>
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <!-- 补充数据来源 -->
+                    <div class="mb-6">
+                        <h3 class="text-md font-semibold text-blue-400 mb-4 flex items-center">
+                            <i class="fas fa-plus-circle mr-2"></i>补充数据来源（Supplementary Sources）
+                        </h3>
+                        <div class="grid md:grid-cols-2 gap-3">
+                            <!-- Tushare -->
+                            <a href="https://tushare.pro/" target="_blank" class="flex items-center justify-between p-3 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-blue-600/50 hover:bg-gray-800 transition group">
+                                <div class="flex items-center">
+                                    <span class="px-2 py-1 bg-blue-600/20 text-blue-400 text-xs rounded mr-3">数据</span>
+                                    <div>
+                                        <div class="font-semibold text-white text-sm">Tushare 金融数据</div>
+                                        <div class="text-gray-400 text-xs">提供实时行情、历史交易数据、财务指标等结构化金融数据</div>
+                                    </div>
+                                </div>
+                                <i class="fas fa-external-link-alt text-gray-500 group-hover:text-blue-500 transition"></i>
+                            </a>
+                            <!-- 东方财富 -->
+                            <a href="https://www.eastmoney.com/" target="_blank" class="flex items-center justify-between p-3 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-blue-600/50 hover:bg-gray-800 transition group">
+                                <div class="flex items-center">
+                                    <span class="px-2 py-1 bg-purple-600/20 text-purple-400 text-xs rounded mr-3">媒体</span>
+                                    <div>
+                                        <div class="font-semibold text-white text-sm">东方财富网</div>
+                                        <div class="text-gray-400 text-xs">财务数据解析与可视化，数据来源于上市公司定期报告</div>
+                                    </div>
+                                </div>
+                                <i class="fas fa-external-link-alt text-gray-500 group-hover:text-blue-500 transition"></i>
+                            </a>
+                            <!-- VectorEngine AI -->
+                            <a href="#" class="flex items-center justify-between p-3 bg-gray-800/50 rounded-lg border border-gray-700 hover:border-blue-600/50 hover:bg-gray-800 transition group">
+                                <div class="flex items-center">
+                                    <span class="px-2 py-1 bg-yellow-600/20 text-yellow-400 text-xs rounded mr-3">AI</span>
+                                    <div>
+                                        <div class="font-semibold text-white text-sm">VectorEngine AI 分析引擎</div>
+                                        <div class="text-gray-400 text-xs">AI驱动的财报解读、风险评估与投资建议生成</div>
+                                    </div>
+                                </div>
+                                <i class="fas fa-external-link-alt text-gray-500 group-hover:text-blue-500 transition"></i>
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <!-- 重要声明 -->
+                    <div class="p-4 bg-yellow-900/20 border border-yellow-600/30 rounded-lg">
+                        <h4 class="font-semibold text-yellow-400 mb-2 flex items-center">
+                            <i class="fas fa-exclamation-triangle mr-2"></i>重要声明 / Disclaimer
+                        </h4>
+                        <p class="text-gray-300 text-sm leading-relaxed">
+                            本报告所有财务数据均来源于上市公司公开披露的定期报告，经第三方数据服务商结构化处理后呈现。AI分析结论仅供参考，不构成任何投资建议。投资者应以上市公司官方披露为准，并结合自身情况独立做出投资决策。数据更新可能存在延迟，请以最新公告为准。
+                        </p>
+                    </div>
+                </div>
+                
+                <!-- 页脚版权信息 -->
+                <div class="text-center text-gray-500 text-sm mt-8 mb-4">
+                    <p>© 2025 Genspark 财报分析系统 · 示例报告基于 Tushare 数据</p>
+                </div>
             </div>
         </div>
     </main>
