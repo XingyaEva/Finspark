@@ -45,50 +45,14 @@ export interface ComicGenerationResult {
   error?: string;
 }
 
-// 根据财务状况和分析深度动态确定漫画面板数量
-// 面板数量根据分析内容的丰富度和复杂度自动调整
-function determinePanelCount(report: Partial<AnalysisReport>): { min: number; max: number; recommended: number } {
-  const conclusion = report.finalConclusion;
-  const score = conclusion?.summary?.score || conclusion?.companyQuality?.score || 70;
-  const hasRisks = report.riskResult?.summary?.overallRisk === '高风险' || 
-                   report.riskResult?.summary?.overallRisk === '危险' ||
-                   report.riskResult?.overallRisk === '高风险';
-  
-  // 计算内容丰富度
-  let contentRichness = 0;
-  if (report.profitabilityResult?.detailedAnalysis) contentRichness++;
-  if (report.balanceSheetResult?.detailedAnalysis) contentRichness++;
-  if (report.cashFlowResult?.detailedAnalysis) contentRichness++;
-  if (report.riskResult?.detailedAnalysis) contentRichness++;
-  if (report.businessInsightResult?.detailedAnalysis) contentRichness++;
-  if (conclusion?.keyTakeaways && conclusion.keyTakeaways.length > 3) contentRichness++;
-  
-  // 基础面板数
-  let basePanels = 4;
-  
-  // 根据评分调整
-  if (score >= 85 && !hasRisks) {
-    // 优秀公司，多展示亮点
-    basePanels = 5;
-  } else if (score >= 70) {
-    // 良好公司
-    basePanels = 5;
-  } else if (score >= 50) {
-    // 一般公司，需要展示问题和建议
-    basePanels = 6;
-  } else {
-    // 较差公司，详细展示风险
-    basePanels = 6;
-  }
-  
-  // 根据内容丰富度调整
-  const extraPanels = Math.min(contentRichness, 3);
-  const recommended = basePanels + Math.floor(extraPanels / 2);
-  
+// 固定4格漫画面板（信息图表漫画风格最佳布局）
+// 4格分别为：公司介绍、市场表现、财务分析、投资结论
+function determinePanelCount(_report: Partial<AnalysisReport>): { min: number; max: number; recommended: number } {
+  // 固定4格，保证信息密度和可读性
   return {
-    min: Math.max(4, basePanels - 1),
-    max: Math.min(8, basePanels + 2),
-    recommended: Math.min(8, recommended)
+    min: 4,
+    max: 4,
+    recommended: 4
   };
 }
 
@@ -314,65 +278,70 @@ ${analysisData}
   }
   
   /**
-   * 构建图片生成提示词
-   */
-  /**
-   * 构建商业插画风格的图片提示词
-   * 强调拟人化财务数据和专业商业插画风格
+   * 构建信息图表漫画风格的图片提示词
+   * 重点：文字必须嵌入图像中（对话框、数据标签、标题等）
    */
   private buildBusinessIllustrationPrompt(
     panel: ComicScript['panels'][0],
     mainCharacter: ComicScript['mainCharacter']
   ): string {
-    // 商业插画风格的核心要素
-    const styleElements = [
-      'professional business illustration style',
-      'corporate art aesthetic',
-      'clean vector-like design',
-      'sophisticated color palette (gold, navy, white)',
-      'metaphorical visual storytelling',
-      'high-end magazine quality',
-      'anthropomorphic financial characters',
-      'modern corporate environment'
-    ].join(', ');
+    // 提取面板中的文字元素
+    const dialogue = panel.dialogue || '';
+    const caption = panel.caption || '';
+    const dataLabels = (panel as unknown as { dataLabels?: string[] }).dataLabels || [];
+    const warningText = (panel as unknown as { warningText?: string }).warningText || '';
     
-    // 拟人化财务元素的视觉表达
-    const financialMetaphors = [
-      'golden coins representing revenue',
-      'glowing energy bars for profit margins',
-      'flowing streams for cash flow',
-      'weight scales for financial balance',
-      'shields for risk protection',
-      'growing trees for business growth'
-    ];
+    // 构建文字嵌入指令
+    const textInstructions = [];
+    if (dialogue) {
+      textInstructions.push(`Speech bubble text: "${dialogue}"`);
+    }
+    if (dataLabels.length > 0) {
+      textInstructions.push(`Data labels in image: ${dataLabels.map(d => `"${d}"`).join(', ')}`);
+    }
+    if (caption) {
+      textInstructions.push(`Title/caption text: "${caption}"`);
+    }
+    if (warningText) {
+      textInstructions.push(`Warning label: "${warningText}"`);
+    }
     
     // 构建完整提示词
-    const prompt = `Create a professional business illustration:
+    const prompt = `Create a cute cartoon infographic comic panel with TEXT EMBEDDED IN THE IMAGE:
 
-STYLE: ${styleElements}
+=== STYLE ===
+- Cute cartoon infographic style (like financial education comics)
+- Soft pastel gradient background (pink, light blue, mint green, coral)
+- Rounded friendly shapes and cute character design
+- Clean, modern, minimalist aesthetic
+- Information graphic elements (mini charts, trend arrows, data boxes)
 
-SCENE: ${panel.scene}
+=== CHARACTER ===
+${mainCharacter.name}: ${mainCharacter.description}
+Expression/Pose: ${panel.action}
 
-CHARACTER: ${mainCharacter.name} - ${mainCharacter.description}
-Personality: ${mainCharacter.personality}
+=== SCENE ===
+${panel.scene}
 
-ACTION: ${panel.action}
+=== TEXT IN IMAGE (CRITICAL - MUST BE VISIBLE AND READABLE) ===
+${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant financial data labels'}
 
-MOOD: ${panel.mood} atmosphere with appropriate lighting
-
-VISUAL METAPHOR: ${panel.visualMetaphor}
-
-DETAILED PROMPT:
+=== VISUAL ELEMENTS ===
 ${panel.imagePrompt}
 
-IMPORTANT:
-- No text or letters in the image
-- Clean, professional corporate aesthetic
-- Anthropomorphic representation of financial concepts
-- Rich visual storytelling through metaphors
-- High quality, detailed illustration
-- Warm golden accents representing wealth and success
-- Modern, sophisticated business environment`;
+=== COMPOSITION ===
+- Character on one side, data/charts on the other
+- Speech bubbles with rounded corners
+- Data displayed in clean info boxes or floating labels
+- Mood: ${panel.mood}
+
+=== CRITICAL REQUIREMENTS ===
+1. ALL TEXT MUST BE CLEARLY RENDERED IN THE IMAGE (Chinese characters)
+2. Text should be large enough to read easily
+3. Use speech bubbles for dialogue
+4. Use info boxes or labels for data
+5. Maintain cute, friendly cartoon aesthetic
+6. Include mini chart elements if showing financial data`;
 
     return prompt;
   }

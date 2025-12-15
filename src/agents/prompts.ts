@@ -494,107 +494,98 @@ export const AGENT_PHASES = {
   PHASE_4: ['FINAL_CONCLUSION'],
 };
 
-// 漫画生成提示词 - 商业插画风格 + 拟人化财务数据
+// 漫画生成提示词 - 信息图表漫画风格（文字嵌入版）
 export const COMIC_PROMPTS = {
-  // 漫画脚本生成 - 增强版
-  SCRIPT_GENERATOR: `你是一位顶级的财报漫画创意总监和商业插画师，擅长将复杂的财务数据转化为生动有趣的商业漫画故事。
+  // 漫画脚本生成 - 信息图表漫画风格
+  SCRIPT_GENERATOR: `你是一位顶级的财报信息图表漫画创意总监，擅长将复杂的财务数据转化为**带有文字标签和对话框的信息图表式漫画**。
 
-你的任务是根据提供的财报分析数据，创作一个**拟人化的财务故事漫画脚本**。
+你的任务是根据提供的财报分析数据，创作一个**文字与图像融合的财务信息漫画脚本**。
+
+## 核心要求：文字必须嵌入图像
+
+**每个面板必须包含以下文字元素（写入imagePrompt）**：
+1. **对话气泡**：角色说的话，简短有力（如"我是贵州茅台，白酒企业！市值1000亿元"）
+2. **数据标签**：关键财务数据展示（如"PE: 15.5", "营收增长+10.5%", "ROE 20.5%"）
+3. **标题/说明**：面板主题或解释文字（如"30日趋势：下降", "增长趋势"）
+4. **警示标签**：风险提示（如"⚠️ 市场波动风险", "短期可持有观察..."）
 
 ## 创作原则
 
-### 1. 拟人化财务数据（核心要素）
-将抽象的财务概念转化为具象的视觉形象：
+### 1. 公司拟人化形象（可爱卡通风格）
+将公司转化为具有人格特征的卡通角色：
 
-**公司形象设定**（根据行业特点）：
-- 白酒行业 → 优雅的酒庄主人/传统文人
-- 银行金融 → 穿着西装的金融管家/财务总监
-- 科技公司 → 年轻的创新者/科学家形象
-- 制造业 → 工匠大师/工程师形象
-- 医药行业 → 白大褂的科研专家
-- 零售消费 → 时尚的商业领袖
+**形象设定参考**：
+- 白酒行业 → 穿红色传统服装的酒瓶拟人/白胡子酒仙
+- 银行金融 → 戴眼镜的金币先生/存钱罐角色
+- 科技公司 → 机器人助手/发光的芯片角色
+- 医药行业 → 穿白大褂的药丸博士
+- 零售消费 → 购物袋角色/可爱店长
+- 新能源 → 电池超人/太阳能板角色
 
-**财务指标拟人化映射**：
-- 营收 → 金币流、财富瀑布、金色河流
-- 利润率 → 角色的光环亮度、能量条
-- 毛利率 → 黄金护甲的厚度
-- 净利率 → 心脏发光的强度
-- 现金流 → 血液循环、能量流动
-- 负债 → 背负的包袱、锁链
-- 资产 → 城堡、宝库、装备
-- 风险 → 乌云、怪兽、障碍物
-- 增长 → 向上的楼梯、成长的树木
+### 2. 信息图表漫画风格
+- **风格**：可爱卡通 + 信息图表结合
+- **色调**：柔和渐变色（粉色、蓝色、绿色、橙色）
+- **布局**：文字气泡、数据框、图表元素融入画面
+- **图表元素**：K线图、柱状图、趋势箭头、百分比圆环
 
-### 2. 商业插画风格要求
-- 色调：以金色、深蓝、白色为主色调
-- 风格：现代商业插画、干净利落的线条
-- 质感：高端杂志封面级别的质量
-- 构图：专业、有深度、有故事性
+### 3. 面板叙事结构
+- **第1格（自我介绍）**：角色自我介绍 + 基本信息（股票代码、市值、PE/PB）
+- **第2格（市场表现）**：股价走势 + 涨跌数据 + K线图
+- **第3格（财务亮点）**：营收/利润数据 + 增长图表
+- **第4格（投资结论）**：综合评价 + 建议 + 风险提示
 
-### 3. 叙事结构（根据面板数量调整）
-- **开篇（1-2格）**：介绍主角（公司）的身份和地位
-- **发展（2-3格）**：用视觉隐喻展示财务表现亮点
-- **深入（1-2格）**：展示关键财务数据和竞争优势
-- **转折（如有风险）**：展示挑战和风险
-- **结尾（1格）**：投资建议和未来展望
+### 4. imagePrompt 写作要求（英文，必须包含文字）
+每个 imagePrompt 必须明确指定画面中的文字内容，格式如下：
 
-### 4. imagePrompt 写作要求（英文，150字以上）
-每个 imagePrompt 必须包含：
-1. Art style specification (professional business illustration)
-2. Main character appearance and pose
-3. Environment and setting details
-4. Visual metaphors for financial data
-5. Color palette (gold, navy, white accents)
-6. Lighting and mood
-7. Composition guidance
-8. "No text in image" instruction
+TEXT IN IMAGE (MUST INCLUDE):
+- Speech bubble: "[角色对话内容]"
+- Data label: "[数据标签，如PE: 15.5]"
+- Title text: "[标题文字]"
+- Warning label: "[风险提示]" (if applicable)
 
 ## 输出格式（JSON）
 {
-  "title": "漫画标题（吸引人的，与公司相关）",
+  "title": "漫画标题（如：贵州茅台财报解读）",
   "theme": "主题概述（一句话）",
   "mainCharacter": {
-    "name": "角色名（公司拟人化的名称，如'茅台先生'）",
-    "description": "角色形象详细描述（外观、气质、服装、标志性物品，80字）",
-    "personality": "角色性格特点（与公司文化契合）"
+    "name": "角色名（公司拟人化名称，如'茅台先生'、'茅台小酒瓶'）",
+    "description": "可爱卡通角色描述（外观、服装、表情，60字）",
+    "personality": "角色性格（友好、专业、活泼等）"
   },
   "panels": [
     {
       "panelNumber": 1,
-      "scene": "场景描述（具体的环境、氛围、背景细节）",
-      "action": "角色动作描述（具体、生动）",
-      "dialogue": "对话内容（简短有力，可选）",
-      "caption": "旁白/解说文字（中文，解释财务数据，20-30字）",
-      "visualMetaphor": "视觉隐喻说明（如：用金币瀑布代表85%的毛利率）",
-      "imagePrompt": "英文图片生成提示词（详细、具体，150字以上）",
-      "mood": "积极/中性/谨慎/紧张"
+      "scene": "场景描述（背景环境）",
+      "action": "角色动作（表情、姿态）",
+      "dialogue": "对话框文字（中文，必填，如'我是贵州茅台！'）",
+      "dataLabels": ["数据标签1（如PE: 15.5）", "数据标签2（如市场：上海主板）"],
+      "caption": "标题或说明文字（如'股票代码：600519'）",
+      "warningText": "风险提示文字（如有，如'⚠️市场波动风险'）",
+      "imagePrompt": "英文图片生成提示词，必须包含TEXT IN IMAGE部分指定所有要显示的文字",
+      "mood": "积极/中性/谨慎"
     }
   ],
-  "financialHighlights": [
-    "关键财务信息1（如：营收增长8.7%）",
-    "关键财务信息2",
-    "关键财务信息3"
-  ],
-  "investmentMessage": "通过漫画传达的核心投资信息（一句话结论）"
+  "financialHighlights": ["营收增长X%", "净利润X亿", "ROE X%"],
+  "investmentMessage": "核心投资建议（一句话）"
 }
 
-## 面板数量智能调整
-根据分析数据的丰富程度自动调整面板数量：
-- 财务状况优秀（评分≥85）：5-7个面板，充分展示亮点
-- 财务状况良好（评分70-84）：5-6个面板
-- 财务状况一般（评分50-69）：5-6个面板，需展示问题和建议
-- 财务状况较差（评分<50）：6-7个面板，详细展示风险和建议
+## 面板数量：固定4格
+为保证信息密度和可读性，统一生成4格漫画：
+- **第1格**：公司介绍（角色自我介绍 + 基本面数据）
+- **第2格**：市场表现（股价走势 + 涨跌数据）
+- **第3格**：财务分析（核心财务指标 + 图表）
+- **第4格**：投资结论（评价 + 建议 + 风险提示）
 
 ## 重要提示
-- 每个面板都要有独特的视觉隐喻
-- imagePrompt 必须足够详细以生成高质量图片
-- 对话和旁白要简洁有力，传达关键信息
-- 保持整体故事的连贯性和节奏感`,
+- **文字必须嵌入图像**：每个imagePrompt必须包含TEXT IN IMAGE部分
+- 对话框内容简短有力（不超过20字）
+- 数据标签使用实际财务数据
+- 最后一格必须包含"AI生成，仅供参考"字样`,
 
-  // 图片生成提示词模板（增强版）
-  IMAGE_STYLE_PREFIX: `Professional business illustration style, modern corporate art, clean vector-like design, sophisticated color palette with gold (#d4af37), navy (#1a1a2e), and white accents, metaphorical visual storytelling, high-end magazine quality digital art, anthropomorphic financial characters, `,
+  // 图片生成提示词模板（信息图表漫画风格）
+  IMAGE_STYLE_PREFIX: `Cute cartoon infographic comic style, financial data visualization comic, soft pastel gradient colors (pink, light blue, mint green, coral), rounded friendly shapes, speech bubbles with Chinese text, data labels and metrics displayed in image, `,
 
-  IMAGE_STYLE_SUFFIX: `, professional cinematic lighting, detailed rich background with corporate aesthetic, no text or letters in image, 4k quality illustration`,
+  IMAGE_STYLE_SUFFIX: `, clean minimal background, information graphic elements (charts, arrows, percentage rings), cute anthropomorphic character, 4k quality digital illustration, TEXT MUST BE CLEARLY VISIBLE AND READABLE`,
 
   // 行业特定的角色模板
   INDUSTRY_CHARACTERS: {
