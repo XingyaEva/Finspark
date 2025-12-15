@@ -649,11 +649,74 @@ app.get('/analysis', (c) => {
                 </div>
 
                 <!-- 投资建议摘要 -->
-                <div id="summaryCard" class="card rounded-xl p-6 mb-8">
+                <div id="summaryCard" class="card rounded-xl p-6 mb-6">
                     <h2 class="text-xl font-bold gold-text mb-4">
                         <i class="fas fa-star mr-2"></i>投资建议摘要
                     </h2>
                     <div id="summaryContent" class="grid md:grid-cols-4 gap-4">
+                        <!-- 动态填充 -->
+                    </div>
+                </div>
+
+                <!-- 商业模式与护城河分析（独立模块） -->
+                <div id="moatCard" class="card rounded-xl p-6 mb-6 border-l-4 border-yellow-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-chess-rook mr-2"></i>商业模式与护城河
+                        </h2>
+                        <div id="moatStrengthBadge" class="px-4 py-1 rounded-full text-sm font-semibold">
+                            <!-- 护城河强度徽章 -->
+                        </div>
+                    </div>
+                    
+                    <!-- 一句话核心结论 -->
+                    <div id="moatOneSentence" class="mb-6 p-4 bg-yellow-900/20 border border-yellow-600/30 rounded-lg">
+                        <p class="text-yellow-100 italic"></p>
+                    </div>
+                    
+                    <!-- 三大核心内容卡片 -->
+                    <div class="grid md:grid-cols-3 gap-4 mb-6">
+                        <!-- 护城河分析 -->
+                        <div class="bg-gray-800/60 rounded-lg p-4 border border-gray-700 hover:border-yellow-600/50 transition">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-shield-alt text-yellow-500 mr-2"></i>
+                                <h3 class="font-semibold text-yellow-400">护城河分析</h3>
+                            </div>
+                            <div id="moatTypeContent" class="text-sm text-gray-300"></div>
+                        </div>
+                        
+                        <!-- 商业模式 -->
+                        <div class="bg-gray-800/60 rounded-lg p-4 border border-gray-700 hover:border-blue-600/50 transition">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-sitemap text-blue-400 mr-2"></i>
+                                <h3 class="font-semibold text-blue-400">商业模式</h3>
+                            </div>
+                            <div id="businessModelContent" class="text-sm text-gray-300"></div>
+                        </div>
+                        
+                        <!-- 企业文化 -->
+                        <div class="bg-gray-800/60 rounded-lg p-4 border border-gray-700 hover:border-green-600/50 transition">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-users text-green-400 mr-2"></i>
+                                <h3 class="font-semibold text-green-400">企业文化与治理</h3>
+                            </div>
+                            <div id="cultureContent" class="text-sm text-gray-300"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- 详细解读展开区域 -->
+                    <details class="group">
+                        <summary class="cursor-pointer text-sm gold-text hover:underline flex items-center">
+                            <i class="fas fa-chevron-right mr-1 group-open:rotate-90 transition-transform"></i>
+                            查看专业深度解读
+                        </summary>
+                        <div id="moatDetailedContent" class="mt-4 space-y-4 border-t border-gray-700 pt-4">
+                            <!-- 动态填充详细内容 -->
+                        </div>
+                    </details>
+                    
+                    <!-- 投资含义 -->
+                    <div id="investmentImplication" class="mt-4 p-3 bg-gray-800/40 rounded-lg border border-gray-600 hidden">
                         <!-- 动态填充 -->
                     </div>
                 </div>
@@ -858,6 +921,9 @@ app.get('/analysis', (c) => {
                 </div>
             \`;
             
+            // ========== 商业模式与护城河分析 ==========
+            displayBusinessModelAnalysis(report);
+            
             // 盈利能力分析 - 支持深度分析格式
             const profitability = report.profitabilityResult || {};
             const pSummary = profitability.summary || profitability;
@@ -1036,6 +1102,262 @@ app.get('/analysis', (c) => {
             // 检查是否已有漫画
             if (report.comicStatus === 'completed') {
                 loadComic();
+            }
+        }
+        
+        // ========== 商业模式与护城河分析显示函数 ==========
+        function displayBusinessModelAnalysis(report) {
+            const businessModel = report.businessModelResult || {};
+            const summary = businessModel.summary || {};
+            const moatAnalysis = businessModel.moatAnalysis || {};
+            const model = businessModel.businessModel || {};
+            const culture = businessModel.cultureAndGovernance || {};
+            const investmentImpl = businessModel.investmentImplication || {};
+            
+            // 护城河强度徽章
+            const moatStrengthBadge = document.getElementById('moatStrengthBadge');
+            const strengthColors = {
+                '极强': 'bg-green-600 text-white',
+                '强': 'bg-green-500 text-white',
+                '中等': 'bg-yellow-500 text-black',
+                '弱': 'bg-orange-500 text-white',
+                '无': 'bg-red-500 text-white'
+            };
+            const moatStrength = summary.moatStrength || '分析中';
+            moatStrengthBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${strengthColors[moatStrength] || 'bg-gray-600 text-white'}\`;
+            moatStrengthBadge.innerHTML = \`<i class="fas fa-shield mr-1"></i>\${moatStrength}\`;
+            
+            // 一句话核心结论
+            const oneSentenceEl = document.getElementById('moatOneSentence');
+            if (summary.oneSentence) {
+                oneSentenceEl.querySelector('p').textContent = summary.oneSentence;
+                oneSentenceEl.classList.remove('hidden');
+            } else {
+                oneSentenceEl.classList.add('hidden');
+            }
+            
+            // 护城河类型内容
+            const moatTypeContent = document.getElementById('moatTypeContent');
+            const primaryMoat = moatAnalysis.primaryMoat || {};
+            moatTypeContent.innerHTML = \`
+                <div class="mb-2">
+                    <span class="text-yellow-400 font-semibold">\${summary.moatType || primaryMoat.type || '--'}</span>
+                </div>
+                <div class="text-xs text-gray-400 mb-2">
+                    <span>强度: </span>
+                    <span class="text-yellow-300">\${primaryMoat.strength || summary.moatStrength || '--'}</span>
+                    <span class="mx-2">|</span>
+                    <span>持久性: </span>
+                    <span class="text-yellow-300">\${summary.moatDurability || '--'}</span>
+                </div>
+                \${primaryMoat.description ? \`<p class="text-gray-400 text-xs line-clamp-3">\${primaryMoat.description.substring(0, 120)}...</p>\` : ''}
+                \${moatAnalysis.moatTrend ? \`
+                <div class="mt-2 text-xs">
+                    <span class="text-gray-500">趋势: </span>
+                    <span class="\${moatAnalysis.moatTrend === '加强' ? 'text-green-400' : moatAnalysis.moatTrend === '稳定' ? 'text-yellow-400' : 'text-red-400'}">\${moatAnalysis.moatTrend}</span>
+                </div>
+                \` : ''}
+            \`;
+            
+            // 商业模式内容
+            const businessModelContent = document.getElementById('businessModelContent');
+            const valueProposition = model.valueProposition || {};
+            const revenueModel = model.revenueModel || {};
+            businessModelContent.innerHTML = \`
+                <div class="mb-2">
+                    <span class="text-blue-300 font-semibold">\${summary.modelType || revenueModel.type || '--'}</span>
+                </div>
+                <div class="text-xs text-gray-400 mb-2">
+                    <span>定价权: </span>
+                    <span class="text-blue-300">\${revenueModel.pricingPower || '--'}</span>
+                    <span class="mx-2">|</span>
+                    <span>可扩展: </span>
+                    <span class="text-blue-300">\${model.scalability?.level || '--'}</span>
+                </div>
+                \${valueProposition.core ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${valueProposition.core}」</p>\` : ''}
+                \${valueProposition.differentiation ? \`<p class="text-gray-500 text-xs">\${valueProposition.differentiation.substring(0, 80)}...</p>\` : ''}
+            \`;
+            
+            // 企业文化内容
+            const cultureContent = document.getElementById('cultureContent');
+            const corpCulture = culture.corporateCulture || {};
+            const management = culture.management || {};
+            const governance = culture.governance || {};
+            cultureContent.innerHTML = \`
+                <div class="mb-2">
+                    <span class="text-green-300 font-semibold">\${corpCulture.type || '--'}</span>
+                    \${summary.cultureScore ? \`<span class="ml-2 text-xs px-2 py-0.5 rounded bg-green-800 text-green-200">评分: \${summary.cultureScore}</span>\` : ''}
+                </div>
+                <div class="text-xs text-gray-400 mb-2">
+                    <span>治理质量: </span>
+                    <span class="text-green-300">\${governance.quality || '--'}</span>
+                    <span class="mx-2">|</span>
+                    <span>利益一致: </span>
+                    <span class="text-green-300">\${management.alignment || '--'}</span>
+                </div>
+                \${corpCulture.description ? \`<p class="text-gray-400 text-xs line-clamp-2">\${corpCulture.description.substring(0, 100)}...</p>\` : ''}
+            \`;
+            
+            // 详细解读内容
+            const detailedContent = document.getElementById('moatDetailedContent');
+            let detailHtml = '';
+            
+            // 护城河详细分析
+            if (primaryMoat.description || moatAnalysis.moatConclusion) {
+                detailHtml += \`
+                <div class="bg-yellow-900/10 p-4 rounded-lg border border-yellow-800/30">
+                    <h4 class="font-semibold text-yellow-400 mb-3 flex items-center">
+                        <i class="fas fa-shield-alt mr-2"></i>护城河深度分析
+                    </h4>
+                    \${primaryMoat.description ? \`<p class="text-gray-300 text-sm mb-3">\${primaryMoat.description}</p>\` : ''}
+                    \${primaryMoat.evidence && primaryMoat.evidence.length > 0 ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-2">支撑证据:</div>
+                        <ul class="space-y-1">
+                            \${primaryMoat.evidence.map(e => \`<li class="text-sm text-gray-400 flex items-start"><i class="fas fa-check text-green-500 mr-2 mt-1 text-xs"></i>\${e}</li>\`).join('')}
+                        </ul>
+                    </div>
+                    \` : ''}
+                    \${moatAnalysis.secondaryMoats && moatAnalysis.secondaryMoats.length > 0 ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-2">次要护城河:</div>
+                        <div class="flex flex-wrap gap-2">
+                            \${moatAnalysis.secondaryMoats.map(m => \`<span class="px-2 py-1 text-xs bg-yellow-800/30 text-yellow-300 rounded">\${m.type}: \${m.strength}</span>\`).join('')}
+                        </div>
+                    </div>
+                    \` : ''}
+                    \${moatAnalysis.moatThreats && moatAnalysis.moatThreats.length > 0 ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-2">护城河威胁:</div>
+                        <ul class="space-y-1">
+                            \${moatAnalysis.moatThreats.map(t => \`<li class="text-sm text-orange-300 flex items-start"><i class="fas fa-exclamation-triangle mr-2 mt-1 text-xs"></i>\${t}</li>\`).join('')}
+                        </ul>
+                    </div>
+                    \` : ''}
+                    \${moatAnalysis.moatConclusion ? \`
+                    <div class="mt-3 p-3 bg-gray-800/50 rounded border-l-2 border-yellow-500">
+                        <p class="text-sm text-gray-300 italic">\${moatAnalysis.moatConclusion}</p>
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            // 商业模式详细分析
+            if (valueProposition.description || revenueModel.description || model.sustainability) {
+                detailHtml += \`
+                <div class="bg-blue-900/10 p-4 rounded-lg border border-blue-800/30">
+                    <h4 class="font-semibold text-blue-400 mb-3 flex items-center">
+                        <i class="fas fa-sitemap mr-2"></i>商业模式深度分析
+                    </h4>
+                    \${valueProposition.description ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">价值主张</div>
+                        <p class="text-gray-300 text-sm">\${valueProposition.description}</p>
+                    </div>
+                    \` : ''}
+                    \${revenueModel.description ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">盈利模式</div>
+                        <p class="text-gray-300 text-sm">\${revenueModel.description}</p>
+                    </div>
+                    \` : ''}
+                    \${model.scalability?.description ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">可扩展性分析</div>
+                        <p class="text-gray-300 text-sm">\${model.scalability.description}</p>
+                        \${model.scalability.marginalCost ? \`<p class="text-xs text-gray-500 mt-1">边际成本: \${model.scalability.marginalCost}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${model.sustainability?.description ? \`
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-blue-500">
+                        <div class="text-xs text-gray-500 mb-1">可持续性: \${model.sustainability.level || '--'}</div>
+                        <p class="text-sm text-gray-300">\${model.sustainability.description}</p>
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            // 企业文化详细分析
+            if (corpCulture.description || management.trackRecord || governance.highlights) {
+                detailHtml += \`
+                <div class="bg-green-900/10 p-4 rounded-lg border border-green-800/30">
+                    <h4 class="font-semibold text-green-400 mb-3 flex items-center">
+                        <i class="fas fa-users mr-2"></i>企业文化与治理深度分析
+                    </h4>
+                    \${corpCulture.description ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">企业文化</div>
+                        <p class="text-gray-300 text-sm">\${corpCulture.description}</p>
+                        \${corpCulture.strengths && corpCulture.strengths.length > 0 ? \`
+                        <div class="mt-2 flex flex-wrap gap-1">
+                            \${corpCulture.strengths.map(s => \`<span class="px-2 py-0.5 text-xs bg-green-800/30 text-green-300 rounded">\${s}</span>\`).join('')}
+                        </div>
+                        \` : ''}
+                    </div>
+                    \` : ''}
+                    \${management.founderInfluence || management.trackRecord ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">管理层评估</div>
+                        \${management.founderInfluence ? \`<p class="text-gray-300 text-sm mb-1">创始人影响: \${management.founderInfluence}</p>\` : ''}
+                        \${management.trackRecord ? \`<p class="text-gray-300 text-sm">\${management.trackRecord}</p>\` : ''}
+                        \${management.succession ? \`<p class="text-xs text-gray-500 mt-1">继任计划: \${management.succession}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${governance.highlights && governance.highlights.length > 0 ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">治理亮点</div>
+                        <ul class="space-y-1">
+                            \${governance.highlights.map(h => \`<li class="text-sm text-green-300 flex items-start"><i class="fas fa-star text-green-500 mr-2 mt-1 text-xs"></i>\${h}</li>\`).join('')}
+                        </ul>
+                    </div>
+                    \` : ''}
+                    \${corpCulture.concerns && corpCulture.concerns.length > 0 || governance.concerns && governance.concerns.length > 0 ? \`
+                    <div class="p-3 bg-red-900/20 rounded border-l-2 border-red-500">
+                        <div class="text-xs text-red-400 mb-1">潜在隐患</div>
+                        <ul class="space-y-1">
+                            \${(corpCulture.concerns || []).concat(governance.concerns || []).map(c => \`<li class="text-sm text-gray-400">\${c}</li>\`).join('')}
+                        </ul>
+                    </div>
+                    \` : ''}
+                </div>
+                \`;
+            }
+            
+            detailedContent.innerHTML = detailHtml || '<p class="text-gray-500 text-sm">暂无详细分析数据</p>';
+            
+            // 投资含义
+            const investmentImplEl = document.getElementById('investmentImplication');
+            if (investmentImpl.moatPremium || investmentImpl.longTermHolding || (investmentImpl.keyMonitoringPoints && investmentImpl.keyMonitoringPoints.length > 0)) {
+                investmentImplEl.innerHTML = \`
+                    <div class="flex items-center justify-between flex-wrap gap-2">
+                        <div class="flex items-center gap-4 text-sm">
+                            \${investmentImpl.moatPremium ? \`
+                            <span class="flex items-center">
+                                <i class="fas fa-gem text-yellow-400 mr-1"></i>
+                                <span class="text-gray-400">支撑溢价:</span>
+                                <span class="\${investmentImpl.moatPremium === '是' ? 'text-green-400' : 'text-red-400'} ml-1">\${investmentImpl.moatPremium}</span>
+                            </span>
+                            \` : ''}
+                            \${investmentImpl.longTermHolding ? \`
+                            <span class="flex items-center">
+                                <i class="fas fa-hourglass-half text-blue-400 mr-1"></i>
+                                <span class="text-gray-400">长期持有:</span>
+                                <span class="text-blue-300 ml-1">\${investmentImpl.longTermHolding}</span>
+                            </span>
+                            \` : ''}
+                        </div>
+                        \${investmentImpl.keyMonitoringPoints && investmentImpl.keyMonitoringPoints.length > 0 ? \`
+                        <div class="text-xs text-gray-500">
+                            <i class="fas fa-eye mr-1"></i>关注: \${investmentImpl.keyMonitoringPoints.slice(0, 2).join('、')}
+                        </div>
+                        \` : ''}
+                    </div>
+                \`;
+                investmentImplEl.classList.remove('hidden');
+            } else {
+                investmentImplEl.classList.add('hidden');
             }
         }
         
