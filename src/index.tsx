@@ -418,7 +418,27 @@ app.get('/', (c) => {
                     \`).join('');
                     searchResults.classList.remove('hidden');
                 } else {
-                    searchResults.innerHTML = '<div class="p-4 text-gray-400 text-center">未找到相关股票</div>';
+                    // 检查输入是否像股票代码
+                    const codeMatch = keyword.match(/^(\\d{6})(\\.S[HZ])?$/i);
+                    if (codeMatch) {
+                        // 自动补全股票代码格式
+                        const code = codeMatch[1];
+                        const suffix = code.startsWith('6') ? '.SH' : '.SZ';
+                        const fullCode = codeMatch[2] ? keyword.toUpperCase() : code + suffix;
+                        searchResults.innerHTML = \`
+                            <div class="p-4 hover:bg-white/10 cursor-pointer" onclick="selectStock('\${fullCode}', '\${fullCode}')">
+                                <div class="font-semibold gold-text">\${fullCode}</div>
+                                <div class="text-sm text-gray-400">直接使用此代码进行分析</div>
+                            </div>
+                        \`;
+                    } else {
+                        searchResults.innerHTML = \`
+                            <div class="p-4 text-gray-400 text-center">
+                                <p>未找到 "\${keyword}" 相关股票</p>
+                                <p class="text-xs mt-2">提示：可直接输入6位股票代码（如 600519）</p>
+                            </div>
+                        \`;
+                    }
                     searchResults.classList.remove('hidden');
                 }
             } catch (error) {
@@ -428,12 +448,25 @@ app.get('/', (c) => {
         
         function selectStock(code, name) {
             selectedStock = { code, name };
-            searchInput.value = \`\${name} (\${code})\`;
+            searchInput.value = name === code ? code : \`\${name} (\${code})\`;
             searchResults.classList.add('hidden');
         }
         
         function startAnalysis() {
-            if (!selectedStock) { alert('请先选择一个股票'); return; }
+            // 如果没有选择股票，检查输入框是否是有效的股票代码
+            if (!selectedStock) {
+                const input = searchInput.value.trim();
+                const codeMatch = input.match(/^(\\d{6})(\\.S[HZ])?$/i);
+                if (codeMatch) {
+                    const code = codeMatch[1];
+                    const suffix = code.startsWith('6') ? '.SH' : '.SZ';
+                    const fullCode = codeMatch[2] ? input.toUpperCase() : code + suffix;
+                    selectedStock = { code: fullCode, name: fullCode };
+                } else {
+                    alert('请选择一个股票或输入有效的6位股票代码（如 600519）');
+                    return;
+                }
+            }
             window.location.href = \`/analysis?code=\${selectedStock.code}&name=\${encodeURIComponent(selectedStock.name)}\`;
         }
         
