@@ -113,39 +113,49 @@ export class ComicService {
       console.log(`[Comic] Script generated with ${script.panels.length} panels`);
       console.log(`[Comic] Main character: ${script.mainCharacter?.name || 'Unknown'}`);
       
-      // 3. 并行生成图片（提高速度）
+      // 3. 并行生成图片（分批执行，避免API限制）
       const panels: ComicPanel[] = [];
-      const imagePromises = script.panels.map(async (panelScript, i) => {
-        console.log(`[Comic] Generating image for panel ${i + 1}/${script.panels.length}...`);
-        
-        // 构建商业插画风格的图片提示词
-        const fullPrompt = this.buildBusinessIllustrationPrompt(panelScript, script.mainCharacter);
-        
-        // 使用 gemini-3-pro-image-preview 生成图片
-        const imageUrl = await this.generateImageWithGemini(fullPrompt, i);
-        
-        return {
-          imageUrl: imageUrl || '',
-          caption: panelScript.caption,
-          dialogue: panelScript.dialogue,
-          scene: panelScript.scene,
-          visualMetaphor: panelScript.visualMetaphor,
-          mood: panelScript.mood,
-          order: i + 1,
-        } as ComicPanel;
-      });
+      const batchSize = 4; // 每批4个，8张图分2批
       
-      // 分批并行执行，每批4个（8张图分2批），加快生成速度
-      const batchSize = 4;
-      for (let i = 0; i < imagePromises.length; i += batchSize) {
-        const batch = imagePromises.slice(i, i + batchSize);
-        console.log(`[Comic] Processing batch ${Math.floor(i/batchSize) + 1}/${Math.ceil(imagePromises.length/batchSize)}, ${batch.length} panels...`);
-        const results = await Promise.all(batch);
-        panels.push(...results);
+      for (let batchStart = 0; batchStart < script.panels.length; batchStart += batchSize) {
+        const batchEnd = Math.min(batchStart + batchSize, script.panels.length);
+        const batchPanels = script.panels.slice(batchStart, batchEnd);
+        const batchNumber = Math.floor(batchStart / batchSize) + 1;
+        const totalBatches = Math.ceil(script.panels.length / batchSize);
         
-        // 批次间延迟
-        if (i + batchSize < imagePromises.length) {
-          await new Promise(resolve => setTimeout(resolve, 500));
+        console.log(`[Comic] Processing batch ${batchNumber}/${totalBatches}, panels ${batchStart + 1}-${batchEnd}...`);
+        
+        // 创建当前批次的Promise
+        const batchPromises = batchPanels.map(async (panelScript, batchIndex) => {
+          const globalIndex = batchStart + batchIndex;
+          console.log(`[Comic] Generating image for panel ${globalIndex + 1}/${script.panels.length}...`);
+          
+          // 构建商业插画风格的图片提示词
+          const fullPrompt = this.buildBusinessIllustrationPrompt(panelScript, script.mainCharacter);
+          
+          // 使用 gemini-3-pro-image-preview 生成图片
+          const imageUrl = await this.generateImageWithGemini(fullPrompt, globalIndex);
+          
+          return {
+            imageUrl: imageUrl || '',
+            caption: panelScript.caption,
+            dialogue: panelScript.dialogue,
+            scene: panelScript.scene,
+            visualMetaphor: panelScript.visualMetaphor,
+            mood: panelScript.mood,
+            order: globalIndex + 1,
+          } as ComicPanel;
+        });
+        
+        // 等待当前批次完成
+        const batchResults = await Promise.all(batchPromises);
+        panels.push(...batchResults);
+        console.log(`[Comic] Batch ${batchNumber} completed, ${batchResults.length} panels generated`);
+        
+        // 批次间延迟，避免API限制
+        if (batchEnd < script.panels.length) {
+          console.log(`[Comic] Waiting 1s before next batch...`);
+          await new Promise(resolve => setTimeout(resolve, 1000));
         }
       }
       
