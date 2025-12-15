@@ -269,6 +269,58 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
 
     // 获取可选的用户ID
     const userId = c.get('userId') || null;
+    const reportType = body.reportType || 'annual';
+    
+    // ============ 共享缓存检查 ============
+    // 检查是否有最近24小时内该股票的分析结果（可直接复用）
+    if (c.env.DB && c.env.CACHE) {
+      const cacheKey = `shared:analysis:${body.companyCode}:${reportType}`;
+      const cachedReportId = await c.env.CACHE.get(cacheKey);
+      
+      if (cachedReportId) {
+        // 检查缓存的报告是否仍然有效
+        const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+        const cachedReport = await reportsService.getReport(parseInt(cachedReportId));
+        
+        if (cachedReport && cachedReport.status === 'completed') {
+          console.log(`[Cache Hit] Reusing analysis ${cachedReportId} for ${body.companyCode}`);
+          
+          // 直接返回缓存的报告ID
+          return c.json({
+            success: true,
+            reportId: parseInt(cachedReportId),
+            estimatedTime: 0, // 即时可用
+            message: '使用已有分析结果（24小时内）',
+            cached: true,
+            useD1: true,
+          });
+        }
+      }
+      
+      // 检查是否有正在进行中的分析（避免重复分析）
+      const pendingKey = `pending:analysis:${body.companyCode}:${reportType}`;
+      const pendingReportId = await c.env.CACHE.get(pendingKey);
+      
+      if (pendingReportId) {
+        const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+        const pendingReport = await reportsService.getReport(parseInt(pendingReportId));
+        
+        if (pendingReport && (pendingReport.status === 'pending' || pendingReport.status === 'processing')) {
+          console.log(`[Pending Hit] Waiting for analysis ${pendingReportId} for ${body.companyCode}`);
+          
+          // 返回正在进行的分析ID，让前端轮询等待
+          return c.json({
+            success: true,
+            reportId: parseInt(pendingReportId),
+            estimatedTime: 45, // 预计剩余时间
+            message: '其他用户正在分析此股票，请稍候...',
+            pending: true,
+            useD1: true,
+          });
+        }
+      }
+    }
+    // ============ 共享缓存检查结束 ============
 
     // 创建服务实例
     const vectorEngine = createVectorEngineService(c.env.VECTORENGINE_API_KEY);
@@ -304,10 +356,14 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
       reportId = await reportsService.createReport(
         body.companyCode,
         companyName,
-        body.reportType || 'annual',
+        reportType,
         userId,
         body.reportPeriod
       );
+      
+      // 标记此股票正在分析中（10分钟过期）
+      const pendingKey = `pending:analysis:${body.companyCode}:${reportType}`;
+      await c.env.CACHE.put(pendingKey, String(reportId), { expirationTtl: 600 });
     } else {
       // 降级：仅使用 KV 临时存储
       reportId = Date.now();
@@ -366,6 +422,17 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
         // 保存结果
         if (currentReportsService) {
           await currentReportsService.saveResult(reportId, result);
+          
+          // ============ 更新共享缓存 ============
+          // 将此分析结果标记为共享可用（24小时有效）
+          const cacheKey = `shared:analysis:${body.companyCode}:${body.reportType || 'annual'}`;
+          await cache.put(cacheKey, String(reportId), { expirationTtl: 86400 });
+          
+          // 清除正在进行的标记
+          const pendingKey = `pending:analysis:${body.companyCode}:${body.reportType || 'annual'}`;
+          await cache.delete(pendingKey);
+          
+          console.log(`[Cache Update] Analysis ${reportId} for ${body.companyCode} cached for 24h`);
         } else {
           await cache.put(
             `analysis:${reportId}`,
@@ -382,6 +449,10 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
         
         if (currentReportsService) {
           await currentReportsService.markFailed(reportId, errorMessage);
+          
+          // 清除正在进行的标记
+          const pendingKey = `pending:analysis:${body.companyCode}:${body.reportType || 'annual'}`;
+          await cache.delete(pendingKey);
         } else {
           await cache.put(
             `analysis:${reportId}`,
@@ -564,6 +635,68 @@ api.get('/analyze/stream/:id', async (c) => {
       'Connection': 'keep-alive',
     },
   });
+});
+
+// ============ 检查分析缓存状态 ============
+// 用于前端在用户搜索时预先显示缓存状态
+api.get('/analyze/cache-status/:code', async (c) => {
+  const companyCode = c.req.param('code');
+  const reportType = c.req.query('type') || 'annual';
+  
+  if (!c.env.CACHE || !c.env.DB) {
+    return c.json({ success: true, cached: false, pending: false });
+  }
+  
+  try {
+    // 检查是否有已完成的缓存
+    const cacheKey = `shared:analysis:${companyCode}:${reportType}`;
+    const cachedReportId = await c.env.CACHE.get(cacheKey);
+    
+    if (cachedReportId) {
+      const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      const cachedReport = await reportsService.getReport(parseInt(cachedReportId));
+      
+      if (cachedReport && cachedReport.status === 'completed') {
+        return c.json({
+          success: true,
+          cached: true,
+          pending: false,
+          reportId: parseInt(cachedReportId),
+          companyName: cachedReport.company_name,
+          updatedAt: cachedReport.updated_at,
+          message: '已有24小时内的分析结果，点击即可秒级查看',
+        });
+      }
+    }
+    
+    // 检查是否有正在进行的分析
+    const pendingKey = `pending:analysis:${companyCode}:${reportType}`;
+    const pendingReportId = await c.env.CACHE.get(pendingKey);
+    
+    if (pendingReportId) {
+      const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      const pendingReport = await reportsService.getReport(parseInt(pendingReportId));
+      
+      if (pendingReport && (pendingReport.status === 'pending' || pendingReport.status === 'processing')) {
+        const progress = await reportsService.getProgress(parseInt(pendingReportId));
+        
+        return c.json({
+          success: true,
+          cached: false,
+          pending: true,
+          reportId: parseInt(pendingReportId),
+          companyName: pendingReport.company_name,
+          progress: progress?.percentage || 0,
+          message: '其他用户正在分析，可共享结果',
+        });
+      }
+    }
+    
+    return c.json({ success: true, cached: false, pending: false });
+  } catch (error) {
+    console.error('Cache status check error:', error);
+    return c.json({ success: true, cached: false, pending: false });
+  }
 });
 
 // ============ 热门股票推荐 ============

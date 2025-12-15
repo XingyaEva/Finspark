@@ -971,6 +971,28 @@ app.get('/analysis', (c) => {
                 
                 if (data.success) {
                     currentReportId = data.reportId;
+                    
+                    // 检查是否命中缓存（秒级返回）
+                    if (data.cached) {
+                        console.log('[Cache Hit] Using cached analysis result');
+                        document.getElementById('analysisStatus').innerHTML = \`
+                            <div class="text-sm text-gray-400">分析状态</div>
+                            <div class="text-lg text-green-500 font-semibold">
+                                <i class="fas fa-bolt mr-1"></i>秒级响应
+                            </div>
+                            <div class="text-xs text-gray-500 mt-1">使用24小时内缓存结果</div>
+                        \`;
+                    } else if (data.pending) {
+                        console.log('[Pending] Another user is analyzing this stock');
+                        document.getElementById('analysisStatus').innerHTML = \`
+                            <div class="text-sm text-gray-400">分析状态</div>
+                            <div class="text-lg text-yellow-500 font-semibold">
+                                <i class="fas fa-users mr-1"></i>共享分析中
+                            </div>
+                            <div class="text-xs text-gray-500 mt-1">其他用户正在分析，共享结果中...</div>
+                        \`;
+                    }
+                    
                     // 开始监听进度
                     pollStatus(data.reportId);
                 } else {
