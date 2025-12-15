@@ -263,7 +263,42 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       return c.json({ success: false, error: comicResult.error || '漫画生成失败' }, 500);
     }
     
-    // 保存漫画到数据库
+    // 处理面板数据：将Base64图片存储到KV，数据库只存储引用
+    // 这样避免 D1 的 SQLITE_TOOBIG 错误
+    const processedPanels = await Promise.all(
+      comicResult.comic.panels.map(async (panel, index) => {
+        const imageUrl = panel.imageUrl;
+        
+        // 如果是Base64数据，存储到KV
+        if (imageUrl && imageUrl.startsWith('data:image/')) {
+          const imageKey = `comic:${reportId}:panel:${index}`;
+          try {
+            // 存储Base64图片到KV（24小时过期）
+            await c.env.CACHE.put(imageKey, imageUrl, { expirationTtl: 86400 });
+            console.log(`[Comic] Stored panel ${index} image to KV: ${imageKey}`);
+            
+            // 返回KV引用而不是完整Base64
+            return {
+              ...panel,
+              imageUrl: `kv:${imageKey}`,
+              imageBase64Stored: true, // 标记图片已存储到KV
+            };
+          } catch (kvError) {
+            console.error(`[Comic] Failed to store panel ${index} to KV:`, kvError);
+            // KV存储失败时，截断Base64数据并使用占位符
+            return {
+              ...panel,
+              imageUrl: `https://via.placeholder.com/512x512/1a1a2e/d4af37?text=Panel+${index + 1}`,
+              imageStorageError: true,
+            };
+          }
+        }
+        
+        return panel;
+      })
+    );
+    
+    // 保存漫画到数据库（不含Base64数据）
     const comicInsertResult = await c.env.DB.prepare(`
       INSERT INTO comic_reports (report_id, user_id, company_code, company_name, style, summary, panels_json, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
@@ -274,7 +309,7 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       report.company_name,
       comicResult.comic.style || 'modern',
       comicResult.comic.summary || '',
-      JSON.stringify(comicResult.comic.panels)
+      JSON.stringify(processedPanels)
     ).run();
     
     const comicId = comicInsertResult.meta.last_row_id as number;
@@ -282,13 +317,31 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
     // 更新报告的漫画状态
     await reportsService.updateComicStatus(reportId, 'completed', comicId);
     
+    // 从KV恢复原始图片数据供前端使用
+    const panelsWithImages = await Promise.all(
+      processedPanels.map(async (panel) => {
+        if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
+          const imageKey = panel.imageUrl.replace('kv:', '');
+          try {
+            const imageData = await c.env.CACHE.get(imageKey);
+            if (imageData) {
+              return { ...panel, imageUrl: imageData };
+            }
+          } catch (e) {
+            console.error(`[Comic] Failed to restore image from KV:`, e);
+          }
+        }
+        return panel;
+      })
+    );
+    
     return c.json({
       success: true,
       comic: {
         id: comicId,
         style: comicResult.comic.style,
         summary: comicResult.comic.summary,
-        panels: comicResult.comic.panels,
+        panels: panelsWithImages,
         status: 'completed',
       },
     });
@@ -307,7 +360,7 @@ reports.get('/:id/comic', async (c) => {
       return c.json({ success: false, error: '无效的报告ID' }, 400);
     }
     
-    if (!c.env.DB) {
+    if (!c.env.DB || !c.env.CACHE) {
       return c.json({ success: false, error: '服务配置错误' }, 500);
     }
     
@@ -319,13 +372,41 @@ reports.get('/:id/comic', async (c) => {
       return c.json({ success: false, error: '漫画不存在' }, 404);
     }
     
+    // 解析面板数据
+    const panels = comic.panels_json ? JSON.parse(comic.panels_json as string) : [];
+    
+    // 从KV恢复图片数据
+    const panelsWithImages = await Promise.all(
+      panels.map(async (panel: { imageUrl?: string; [key: string]: unknown }) => {
+        if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
+          const imageKey = panel.imageUrl.replace('kv:', '');
+          try {
+            const imageData = await c.env.CACHE.get(imageKey);
+            if (imageData) {
+              return { ...panel, imageUrl: imageData };
+            }
+            // KV中图片已过期，返回占位符
+            console.log(`[Comic] Image expired in KV: ${imageKey}`);
+            return { 
+              ...panel, 
+              imageUrl: `https://via.placeholder.com/512x512/1a1a2e/d4af37?text=Image+Expired`,
+              imageExpired: true,
+            };
+          } catch (e) {
+            console.error(`[Comic] Failed to restore image from KV:`, e);
+          }
+        }
+        return panel;
+      })
+    );
+    
     return c.json({
       success: true,
       comic: {
         id: comic.id,
         style: comic.style,
         summary: comic.summary,
-        panels: comic.panels_json ? JSON.parse(comic.panels_json as string) : [],
+        panels: panelsWithImages,
         status: comic.status,
         createdAt: comic.created_at,
       },
