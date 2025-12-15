@@ -70,10 +70,10 @@ api.get('/db/status', async (c) => {
 
 // ============ 股票搜索接口 ============
 api.get('/stock/search', async (c) => {
-  const keyword = c.req.query('q');
+  const keyword = c.req.query('q')?.trim();
   
   if (!keyword || keyword.length < 1) {
-    return c.json({ success: false, error: '请输入搜索关键词' }, 400);
+    return c.json({ success: false, error: '请输入搜索关键词', results: [] }, 400);
   }
 
   try {

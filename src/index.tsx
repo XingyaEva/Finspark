@@ -402,7 +402,7 @@ app.get('/', (c) => {
         
         // 搜索股票
         async function searchStocks(keyword) {
-            if (keyword.length < 2) {
+            if (keyword.length < 1) {
                 searchResults.classList.add('hidden');
                 return;
             }
@@ -431,15 +431,39 @@ app.get('/', (c) => {
                                 <div class="text-sm text-gray-400">直接使用此代码进行分析</div>
                             </div>
                         \`;
+                        searchResults.classList.remove('hidden');
                     } else {
-                        searchResults.innerHTML = \`
-                            <div class="p-4 text-gray-400 text-center">
-                                <p>未找到 "\${keyword}" 相关股票</p>
-                                <p class="text-xs mt-2">提示：可直接输入6位股票代码（如 600519）</p>
-                            </div>
-                        \`;
+                        // 无搜索结果时，尝试获取热门推荐
+                        try {
+                            const hotResp = await fetch('/api/stock/hot');
+                            const hotData = await hotResp.json();
+                            if (hotData.success && hotData.data.length > 0) {
+                                searchResults.innerHTML = \`
+                                    <div class="p-3 text-gray-500 text-xs border-b border-gray-700">暂无 "\${keyword}" 精确匹配，推荐热门股票：</div>
+                                \` + hotData.data.slice(0, 5).map(stock => \`
+                                    <div class="p-4 hover:bg-white/10 cursor-pointer flex items-center justify-between" onclick="selectStock('\${stock.code}', '\${stock.name}')">
+                                        <div><div class="font-semibold">\${stock.name}</div><div class="text-sm text-gray-400">\${stock.code}</div></div>
+                                        <div class="text-xs text-gray-500">\${stock.industry || ''}</div>
+                                    </div>
+                                \`).join('');
+                            } else {
+                                searchResults.innerHTML = \`
+                                    <div class="p-4 text-gray-400 text-center">
+                                        <p>暂无 "\${keyword}" 相关结果</p>
+                                        <p class="text-xs mt-2">提示：可输入股票代码（如 600519）或公司名称关键字</p>
+                                    </div>
+                                \`;
+                            }
+                        } catch (e) {
+                            searchResults.innerHTML = \`
+                                <div class="p-4 text-gray-400 text-center">
+                                    <p>暂无 "\${keyword}" 相关结果</p>
+                                    <p class="text-xs mt-2">提示：可输入股票代码（如 600519）或公司名称关键字</p>
+                                </div>
+                            \`;
+                        }
+                        searchResults.classList.remove('hidden');
                     }
-                    searchResults.classList.remove('hidden');
                 }
             } catch (error) {
                 console.error('Search error:', error);
