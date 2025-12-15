@@ -908,8 +908,8 @@ app.get('/analysis', (c) => {
         <div class="card rounded-xl p-8 max-w-md mx-4 text-center">
             <div class="loading-spinner mx-auto mb-4"></div>
             <h3 class="text-lg font-semibold gold-text mb-2">漫画解读版生成中</h3>
-            <p class="text-gray-400 text-sm">正在将财报分析转化为有趣的漫画形式...</p>
-            <p class="text-gray-500 text-xs mt-2">正在生成8页漫画，预计需要 60-90 秒</p>
+            <p class="text-gray-400 text-sm">正在将财报分析转化为8页专业漫画...</p>
+            <p class="text-gray-500 text-xs mt-2">首次生成需要 2-3 分钟，后续用户可秒级查看</p>
         </div>
     </div>
 
@@ -1938,9 +1938,9 @@ app.get('/analysis', (c) => {
                     return;
                 }
                 
-                // 2. 没有缓存，实时生成（方案A：快速模型30-60秒）
+                // 2. 没有缓存，实时生成
                 console.log('[Comic] No cache, generating in real-time...');
-                modal.querySelector('p:last-child').textContent = '正在生成8页漫画解读版，预计需要 30-60 秒...';
+                modal.querySelector('p:last-child').textContent = '首次生成8页漫画解读版，预计需要 2-3 分钟...';
                 
                 const headers = {
                     'Content-Type': 'application/json',

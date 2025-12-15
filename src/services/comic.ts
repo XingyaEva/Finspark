@@ -7,10 +7,10 @@ import type { AnalysisReport, ComicData, ComicPanel } from '../types';
 
 // 图片生成模型
 // 可选模型：
-// - 'gemini-3-pro-image-preview': 高质量但慢 (30-90s/张)
-// - 'flux-schnell': 快速生成 (3-5s/张)，质量稍低但足够好
-// - 'dall-e-3': 中等速度 (10-15s/张)
-const IMAGE_MODEL = 'flux-schnell';  // 使用快速模型优化用户体验
+// - 'gemini-3-pro-image-preview': 高质量，VectorEngine API 支持
+// - 'flux-schnell': 快速但 VectorEngine 不支持 (503错误)
+// - 'dall-e-3': 需要单独的 OpenAI API Key
+const IMAGE_MODEL = 'gemini-3-pro-image-preview';  // 恢复使用 Gemini 模型
 const SCRIPT_MODEL = 'gemini-2.5-flash';
 
 export interface ComicGenerationConfig {
@@ -135,10 +135,11 @@ export class ComicService {
         } as ComicPanel;
       });
       
-      // 分批并行执行，每批最多3个，避免API限制
-      const batchSize = 3;
+      // 分批并行执行，每批4个（8张图分2批），加快生成速度
+      const batchSize = 4;
       for (let i = 0; i < imagePromises.length; i += batchSize) {
         const batch = imagePromises.slice(i, i + batchSize);
+        console.log(`[Comic] Processing batch ${Math.floor(i/batchSize) + 1}/${Math.ceil(imagePromises.length/batchSize)}, ${batch.length} panels...`);
         const results = await Promise.all(batch);
         panels.push(...results);
         
