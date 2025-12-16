@@ -708,10 +708,32 @@ app.get('/analysis', (c) => {
             <!-- 分析结果区域 -->
             <div id="analysisResults" class="hidden">
                 <!-- 操作按钮 -->
-                <div id="actionButtons" class="flex gap-4 mb-6 flex-wrap">
-                    <button id="exportPdfBtn" class="btn-gold px-6 py-3 rounded-lg flex items-center">
-                        <i class="fas fa-file-pdf mr-2"></i>导出 PDF 报告
-                    </button>
+                <div id="actionButtons" class="flex gap-4 mb-6 flex-wrap items-center">
+                    <!-- PDF导出下拉按钮 -->
+                    <div class="relative inline-block" id="pdfDropdown">
+                        <button id="exportPdfBtn" class="btn-gold px-6 py-3 rounded-lg flex items-center">
+                            <i class="fas fa-file-pdf mr-2"></i>导出 PDF 报告
+                            <i class="fas fa-chevron-down ml-2 text-xs"></i>
+                        </button>
+                        <div id="pdfDropdownMenu" class="hidden absolute left-0 mt-2 w-64 rounded-lg shadow-xl bg-gray-800 border border-gray-600 z-50">
+                            <div class="py-2">
+                                <button id="exportPdfBasic" class="w-full px-4 py-3 text-left text-gray-200 hover:bg-gray-700 flex items-center">
+                                    <i class="fas fa-file-alt mr-3 text-blue-400"></i>
+                                    <div>
+                                        <div class="font-semibold">专业分析报告</div>
+                                        <div class="text-xs text-gray-400">仅包含完整专业解读</div>
+                                    </div>
+                                </button>
+                                <button id="exportPdfWithComic" class="w-full px-4 py-3 text-left text-gray-200 hover:bg-gray-700 flex items-center border-t border-gray-700">
+                                    <i class="fas fa-images mr-3 text-yellow-400"></i>
+                                    <div>
+                                        <div class="font-semibold">报告 + AI漫画版</div>
+                                        <div class="text-xs text-gray-400">包含专业解读和漫画解读</div>
+                                    </div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                     <button id="generateComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center">
                         <i class="fas fa-palette mr-2"></i>生成漫画解读版
                     </button>
@@ -2080,15 +2102,35 @@ app.get('/analysis', (c) => {
         }
         
         // 导出 PDF
-        async function exportPDF() {
+        async function exportPDF(includeComic = false) {
             if (!currentReportId) {
                 alert('请等待分析完成');
                 return;
             }
             
+            // 构建URL参数
+            const url = includeComic 
+                ? \`/api/reports/\${currentReportId}/pdf?comic=true\`
+                : \`/api/reports/\${currentReportId}/pdf\`;
+            
             // 打开新窗口显示 PDF 报告
-            window.open(\`/api/reports/\${currentReportId}/pdf\`, '_blank');
+            window.open(url, '_blank');
         }
+        
+        // PDF下拉菜单切换
+        function togglePdfDropdown() {
+            const menu = document.getElementById('pdfDropdownMenu');
+            menu.classList.toggle('hidden');
+        }
+        
+        // 点击外部关闭下拉菜单
+        document.addEventListener('click', function(event) {
+            const dropdown = document.getElementById('pdfDropdown');
+            const menu = document.getElementById('pdfDropdownMenu');
+            if (dropdown && menu && !dropdown.contains(event.target)) {
+                menu.classList.add('hidden');
+            }
+        });
         
         // 生成漫画 - 优先检查预生成缓存，否则实时生成
         async function generateComic() {
@@ -2381,7 +2423,18 @@ app.get('/analysis', (c) => {
         }
         
         // 事件绑定
-        document.getElementById('exportPdfBtn').addEventListener('click', exportPDF);
+        document.getElementById('exportPdfBtn').addEventListener('click', function(e) {
+            e.stopPropagation();
+            togglePdfDropdown();
+        });
+        document.getElementById('exportPdfBasic').addEventListener('click', function() {
+            document.getElementById('pdfDropdownMenu').classList.add('hidden');
+            exportPDF(false);
+        });
+        document.getElementById('exportPdfWithComic').addEventListener('click', function() {
+            document.getElementById('pdfDropdownMenu').classList.add('hidden');
+            exportPDF(true);
+        });
         document.getElementById('generateComicBtn').addEventListener('click', generateComic);
         document.getElementById('viewComicBtn').addEventListener('click', () => {
             document.getElementById('comicSection').scrollIntoView({ behavior: 'smooth' });

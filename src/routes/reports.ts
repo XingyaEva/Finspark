@@ -138,6 +138,8 @@ reports.delete('/:id', authMiddleware(), async (c) => {
 reports.get('/:id/pdf', async (c) => {
   try {
     const reportId = parseInt(c.req.param('id'));
+    // 支持通过 query 参数选择是否包含漫画
+    const includeComic = c.req.query('comic') === 'true';
     
     if (isNaN(reportId)) {
       return c.json({ success: false, error: '无效的报告ID' }, 400);
@@ -164,12 +166,51 @@ reports.get('/:id/pdf', async (c) => {
       return c.json({ success: false, error: '无法获取报告结果' }, 500);
     }
     
+    // 如果需要包含漫画，获取漫画数据
+    let comicData = undefined;
+    if (includeComic && report.comic_status === 'completed' && report.comic_id) {
+      const comic = await c.env.DB.prepare(
+        'SELECT * FROM comic_reports WHERE id = ?'
+      ).bind(report.comic_id).first();
+      
+      if (comic) {
+        const panels = comic.panels_json ? JSON.parse(comic.panels_json as string) : [];
+        
+        // 从KV恢复图片数据
+        const panelsWithImages = await Promise.all(
+          panels.map(async (panel: { imageUrl?: string; [key: string]: unknown }) => {
+            if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
+              const imageKey = panel.imageUrl.replace('kv:', '');
+              try {
+                const imageData = await c.env.CACHE.get(imageKey);
+                if (imageData) {
+                  return { ...panel, imageUrl: imageData };
+                }
+              } catch (e) {
+                console.error(`[PDF] Failed to restore image from KV:`, e);
+              }
+            }
+            return panel;
+          })
+        );
+        
+        comicData = {
+          summary: comic.summary as string,
+          style: comic.style as 'business' | 'modern' | 'classic' | 'minimal',
+          panels: panelsWithImages,
+        };
+      }
+    }
+    
     // 生成可打印的 HTML
     const options: PDFReportOptions = {
       companyName: report.company_name,
       companyCode: report.company_code,
       reportDate: new Date(report.created_at).toLocaleDateString('zh-CN'),
+      reportPeriod: report.report_period,
       includeCharts: true,
+      includeComic: includeComic && !!comicData,
+      comicData: comicData,
     };
     
     const html = generatePrintableReport(result as Partial<AnalysisReport>, options);

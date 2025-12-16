@@ -1,29 +1,55 @@
 // PDF 报告导出服务
-// 生成财报分析的 HTML 报告，可用于打印或转换为 PDF
+// 生成财报分析的 HTML 报告，包含完整专业解读，可用于打印或转换为 PDF
 
-import type { AnalysisReport, FinalConclusionResult } from '../types';
+import type { AnalysisReport, FinalConclusionResult, ComicData } from '../types';
 
 export interface PDFReportOptions {
   companyName: string;
   companyCode: string;
   reportDate: string;
+  reportPeriod?: string;
   includeCharts?: boolean;
   includeComic?: boolean;
+  comicData?: ComicData;
 }
 
 /**
- * 生成可打印的 HTML 报告
- * 浏览器端可以使用 window.print() 打印为 PDF
+ * 生成可打印的 HTML 报告 - 完整专业版
+ * 包含所有分析模块的专业深度解读
  */
 export function generatePrintableReport(
   report: Partial<AnalysisReport>,
   options: PDFReportOptions
 ): string {
   const conclusion = report.finalConclusion;
-  const profitability = report.profitabilityResult;
-  const risk = report.riskResult;
-  const balanceSheet = report.balanceSheetResult;
-  const cashFlow = report.cashFlowResult;
+  const profitability = report.profitabilityResult || {};
+  const risk = report.riskResult || {};
+  const balanceSheet = report.balanceSheetResult || {};
+  const cashFlow = report.cashFlowResult || {};
+  const earningsQuality = report.earningsQualityResult || {};
+  const businessModel = report.businessModelResult || {};
+  
+  // 提取摘要和详细分析
+  const pSummary = (profitability as any).summary || profitability;
+  const pDetail = (profitability as any).detailedAnalysis || {};
+  const bSummary = (balanceSheet as any).summary || balanceSheet;
+  const bDetail = (balanceSheet as any).detailedAnalysis || {};
+  const cSummary = (cashFlow as any).summary || cashFlow;
+  const cDetail = (cashFlow as any).detailedAnalysis || {};
+  const eqSummary = (earningsQuality as any).summary || earningsQuality;
+  const eqDetail = (earningsQuality as any).detailedAnalysis || {};
+  const rSummary = (risk as any).summary || risk;
+  const rDetail = (risk as any).detailedAnalysis || {};
+  
+  // 商业模式分析数据
+  const bmSummary = (businessModel as any).summary || {};
+  const moatAnalysis = (businessModel as any).moatAnalysis || {};
+  const model = (businessModel as any).businessModel || {};
+  const culture = (businessModel as any).cultureAndGovernance || {};
+  const investmentImpl = (businessModel as any).investmentImplication || {};
+  const primaryMoat = moatAnalysis.primaryMoat || {};
+  const valueProposition = model.valueProposition || {};
+  const revenueModel = model.revenueModel || {};
   
   return `
 <!DOCTYPE html>
@@ -45,20 +71,27 @@ export function generatePrintableReport(
       color: #333;
       background: #fff;
       padding: 40px;
-      max-width: 800px;
+      max-width: 900px;
       margin: 0 auto;
     }
     
     @media print {
       body {
-        padding: 20px;
-        font-size: 12px;
+        padding: 15px;
+        font-size: 11px;
+        max-width: 100%;
       }
       .no-print {
-        display: none;
+        display: none !important;
       }
       .page-break {
         page-break-before: always;
+      }
+      .avoid-break {
+        page-break-inside: avoid;
+      }
+      h2 {
+        page-break-after: avoid;
       }
     }
     
@@ -88,17 +121,27 @@ export function generatePrintableReport(
     }
     
     h2 {
-      font-size: 20px;
+      font-size: 18px;
       color: #1a1a2e;
       border-left: 4px solid #d4af37;
       padding-left: 12px;
-      margin: 30px 0 15px;
+      margin: 25px 0 15px;
+      background: linear-gradient(90deg, #f8f4e8 0%, transparent 100%);
+      padding: 8px 12px;
     }
     
     h3 {
-      font-size: 16px;
+      font-size: 15px;
       color: #444;
-      margin: 20px 0 10px;
+      margin: 15px 0 10px;
+      padding-bottom: 5px;
+      border-bottom: 1px dashed #ddd;
+    }
+    
+    h4 {
+      font-size: 13px;
+      color: #555;
+      margin: 12px 0 8px;
     }
     
     .summary-box {
@@ -117,19 +160,19 @@ export function generatePrintableReport(
     }
     
     .summary-item {
-      padding: 15px;
+      padding: 12px;
       background: rgba(255,255,255,0.1);
       border-radius: 8px;
     }
     
     .summary-value {
-      font-size: 28px;
+      font-size: 24px;
       font-weight: bold;
       color: #d4af37;
     }
     
     .summary-label {
-      font-size: 12px;
+      font-size: 11px;
       color: #aaa;
       margin-top: 5px;
     }
@@ -138,21 +181,69 @@ export function generatePrintableReport(
       background: #f9f9f9;
       border: 1px solid #eee;
       border-radius: 8px;
-      padding: 20px;
-      margin: 15px 0;
+      padding: 15px;
+      margin: 12px 0;
     }
     
     .card-title {
       font-weight: bold;
       color: #d4af37;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
+      font-size: 13px;
     }
+    
+    .detail-section {
+      background: #fafafa;
+      border: 1px solid #e5e5e5;
+      border-radius: 8px;
+      padding: 15px;
+      margin: 15px 0;
+    }
+    
+    .detail-section.moat { border-left: 4px solid #f59e0b; }
+    .detail-section.business { border-left: 4px solid #3b82f6; }
+    .detail-section.profit { border-left: 4px solid #10b981; }
+    .detail-section.balance { border-left: 4px solid #6366f1; }
+    .detail-section.cashflow { border-left: 4px solid #8b5cf6; }
+    .detail-section.earnings { border-left: 4px solid #f97316; }
+    .detail-section.risk { border-left: 4px solid #ef4444; }
+    
+    .detail-title {
+      font-weight: bold;
+      font-size: 14px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+    }
+    
+    .detail-title.moat { color: #d97706; }
+    .detail-title.business { color: #2563eb; }
+    .detail-title.profit { color: #059669; }
+    .detail-title.balance { color: #4f46e5; }
+    .detail-title.cashflow { color: #7c3aed; }
+    .detail-title.earnings { color: #ea580c; }
+    .detail-title.risk { color: #dc2626; }
+    
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 15px;
+      font-size: 11px;
+      font-weight: bold;
+    }
+    
+    .badge-green { background: #d4edda; color: #155724; }
+    .badge-yellow { background: #fff3cd; color: #856404; }
+    .badge-red { background: #f8d7da; color: #721c24; }
+    .badge-blue { background: #cce5ff; color: #004085; }
+    .badge-purple { background: #e2d4f0; color: #563d7c; }
+    .badge-orange { background: #ffe5d0; color: #c35a00; }
     
     .risk-indicator {
       display: inline-block;
       padding: 4px 12px;
       border-radius: 20px;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: bold;
     }
     
@@ -163,14 +254,14 @@ export function generatePrintableReport(
     
     .recommendation {
       text-align: center;
-      padding: 30px;
+      padding: 25px;
       background: #f5f5f5;
       border-radius: 12px;
-      margin: 30px 0;
+      margin: 25px 0;
     }
     
     .rec-action {
-      font-size: 32px;
+      font-size: 28px;
       font-weight: bold;
       margin-bottom: 10px;
     }
@@ -182,8 +273,8 @@ export function generatePrintableReport(
     .takeaways {
       background: #fff8e1;
       border-left: 4px solid #d4af37;
-      padding: 20px;
-      margin: 20px 0;
+      padding: 15px;
+      margin: 15px 0;
     }
     
     .takeaways ul {
@@ -191,17 +282,19 @@ export function generatePrintableReport(
     }
     
     .takeaways li {
-      margin: 8px 0;
+      margin: 6px 0;
+      font-size: 13px;
     }
     
     table {
       width: 100%;
       border-collapse: collapse;
-      margin: 15px 0;
+      margin: 12px 0;
+      font-size: 12px;
     }
     
     th, td {
-      padding: 10px;
+      padding: 8px;
       text-align: left;
       border-bottom: 1px solid #eee;
     }
@@ -211,13 +304,110 @@ export function generatePrintableReport(
       font-weight: bold;
     }
     
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 15px 0;
+    }
+    
+    .metric-card {
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+    }
+    
+    .metric-label {
+      font-size: 11px;
+      color: #6c757d;
+      margin-bottom: 4px;
+    }
+    
+    .metric-value {
+      font-size: 16px;
+      font-weight: bold;
+      color: #495057;
+    }
+    
+    .metric-value.positive { color: #28a745; }
+    .metric-value.negative { color: #dc3545; }
+    .metric-value.neutral { color: #ffc107; }
+    
+    .analysis-text {
+      font-size: 13px;
+      color: #555;
+      line-height: 1.7;
+      margin: 8px 0;
+    }
+    
+    .highlight-box {
+      background: #e8f4fd;
+      border: 1px solid #b8daff;
+      border-radius: 6px;
+      padding: 12px;
+      margin: 10px 0;
+    }
+    
+    .warning-box {
+      background: #fff3cd;
+      border: 1px solid #ffc107;
+      border-radius: 6px;
+      padding: 12px;
+      margin: 10px 0;
+    }
+    
+    .danger-box {
+      background: #f8d7da;
+      border: 1px solid #f5c6cb;
+      border-radius: 6px;
+      padding: 12px;
+      margin: 10px 0;
+    }
+    
+    .comic-section {
+      margin: 30px 0;
+      padding: 20px;
+      background: #f8f9fa;
+      border-radius: 12px;
+    }
+    
+    .comic-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 15px;
+      margin-top: 15px;
+    }
+    
+    .comic-panel {
+      border: 2px solid #e9ecef;
+      border-radius: 8px;
+      overflow: hidden;
+      background: white;
+    }
+    
+    .comic-panel img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    
+    .comic-caption {
+      padding: 10px;
+      font-size: 12px;
+      color: #555;
+      background: #f8f9fa;
+      text-align: center;
+    }
+    
     .footer {
-      margin-top: 50px;
+      margin-top: 40px;
       padding-top: 20px;
-      border-top: 1px solid #eee;
+      border-top: 2px solid #eee;
       text-align: center;
       color: #999;
-      font-size: 12px;
+      font-size: 11px;
     }
     
     .print-btn {
@@ -236,14 +426,67 @@ export function generatePrintableReport(
     .print-btn:hover {
       background: #c4a030;
     }
+    
+    .toc {
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 8px;
+      padding: 20px;
+      margin: 20px 0;
+    }
+    
+    .toc h3 {
+      border-bottom: none;
+      margin-top: 0;
+    }
+    
+    .toc ul {
+      list-style: none;
+      padding: 0;
+    }
+    
+    .toc li {
+      padding: 5px 0;
+      border-bottom: 1px dotted #ddd;
+    }
+    
+    .toc a {
+      color: #1a1a2e;
+      text-decoration: none;
+    }
+    
+    .sub-section {
+      margin-left: 15px;
+      padding-left: 15px;
+      border-left: 2px solid #e9ecef;
+    }
+    
+    .data-source {
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 8px;
+      padding: 15px;
+      margin: 20px 0;
+      font-size: 12px;
+    }
+    
+    .disclaimer {
+      background: #fff8e1;
+      border: 1px solid #ffecb3;
+      border-radius: 8px;
+      padding: 15px;
+      margin: 20px 0;
+      font-size: 11px;
+      color: #666;
+    }
   </style>
 </head>
 <body>
   <div class="header">
-    <div class="logo">📊 Genspark 财报分析</div>
+    <div class="logo">📊 Genspark 财报分析专业报告</div>
     <h1>${options.companyName} (${options.companyCode})</h1>
     <div class="meta">
-      财报分析报告 | 生成日期: ${options.reportDate}
+      财报分析报告 | 报告期: ${options.reportPeriod || '最新财报'} | 生成日期: ${options.reportDate}
     </div>
   </div>
   
@@ -251,162 +494,643 @@ export function generatePrintableReport(
     🖨️ 打印 / 导出 PDF
   </button>
   
-  <!-- 投资建议摘要 -->
-  <div class="summary-box">
-    <div class="summary-grid">
-      <div class="summary-item">
-        <div class="summary-value">${conclusion?.companyQuality?.score || '--'}</div>
-        <div class="summary-label">综合评分</div>
-      </div>
-      <div class="summary-item">
-        <div class="summary-value">${formatRecommendation(conclusion?.recommendation?.action)}</div>
-        <div class="summary-label">投资建议</div>
-      </div>
-      <div class="summary-item">
-        <div class="summary-value">${formatInvestor(conclusion?.recommendation?.targetInvestor)}</div>
-        <div class="summary-label">适合投资者</div>
-      </div>
-      <div class="summary-item">
-        <div class="summary-value">${formatValuation(conclusion?.investmentValue?.valuationAssessment)}</div>
-        <div class="summary-label">估值评估</div>
-      </div>
-    </div>
-  </div>
-  
-  <!-- 投资建议 -->
-  <div class="recommendation">
-    <div class="rec-action ${getRecClass(conclusion?.recommendation?.action)}">
-      ${formatRecommendation(conclusion?.recommendation?.action)}
-    </div>
-    <p>${conclusion?.recommendation?.summary || ''}</p>
-  </div>
-  
-  <!-- 关键要点 -->
-  ${conclusion?.keyTakeaways?.length ? `
-  <div class="takeaways">
-    <h3>📌 关键要点</h3>
+  <!-- 目录 -->
+  <div class="toc no-print">
+    <h3>📑 报告目录</h3>
     <ul>
-      ${conclusion.keyTakeaways.map(item => `<li>${item}</li>`).join('')}
+      <li>1. <a href="#summary">投资建议摘要</a></li>
+      <li>2. <a href="#business-model">商业模式与护城河分析</a></li>
+      <li>3. <a href="#financial">财务报表分析</a>
+        <ul style="margin-left: 20px; font-size: 12px;">
+          <li>3.1 利润表分析</li>
+          <li>3.2 资产负债表分析</li>
+          <li>3.3 现金流量表分析</li>
+          <li>3.4 三表联动分析</li>
+        </ul>
+      </li>
+      <li>4. <a href="#risk">风险评估</a></li>
+      <li>5. <a href="#conclusion">投资结论</a></li>
+      ${options.includeComic ? '<li>6. <a href="#comic">AI漫画解读</a></li>' : ''}
     </ul>
   </div>
-  ` : ''}
-  
-  <!-- 盈利能力分析 -->
-  <h2>💰 盈利能力分析</h2>
-  <div class="card">
-    <div class="card-title">收入分析</div>
-    <p>趋势: ${formatTrend(profitability?.revenueAnalysis?.trend)} | 
-       增长率: ${profitability?.revenueAnalysis?.growthRate || '--'}%</p>
-    <p>${profitability?.revenueAnalysis?.analysis || '暂无分析'}</p>
+
+  <!-- 投资建议摘要 -->
+  <div id="summary">
+    <h2>📈 1. 投资建议摘要</h2>
+    <div class="summary-box">
+      <div class="summary-grid">
+        <div class="summary-item">
+          <div class="summary-value">${conclusion?.companyQuality?.score || getSmartScore(report)}</div>
+          <div class="summary-label">综合评分</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value">${formatRecommendation(conclusion?.recommendation?.action) || getSmartRecommendation(report)}</div>
+          <div class="summary-label">投资建议</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value">${formatInvestor(conclusion?.recommendation?.targetInvestor) || getSmartInvestor(report)}</div>
+          <div class="summary-label">适合投资者</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value">${formatValuation(conclusion?.investmentValue?.valuationAssessment) || getSmartValuation(report)}</div>
+          <div class="summary-label">估值评估</div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 投资建议 -->
+    <div class="recommendation">
+      <div class="rec-action ${getRecClass(conclusion?.recommendation?.action)}">
+        ${formatRecommendation(conclusion?.recommendation?.action) || getSmartRecommendation(report)}
+      </div>
+      <p class="analysis-text">${conclusion?.recommendation?.summary || ''}</p>
+    </div>
+    
+    <!-- 关键要点 -->
+    ${conclusion?.keyTakeaways?.length ? `
+    <div class="takeaways">
+      <h4>📌 关键投资要点</h4>
+      <ul>
+        ${conclusion.keyTakeaways.map(item => `<li>${item}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+    
+    <!-- 公司质量概述 -->
+    ${conclusion?.companyQuality ? `
+    <div class="card avoid-break">
+      <div class="card-title">🏆 公司质量评估</div>
+      <p class="analysis-text">
+        <strong>健康状况:</strong> ${conclusion.companyQuality.isHealthy ? '✅ 财务健康' : '⚠️ 需关注'} | 
+        <strong>评分:</strong> ${conclusion.companyQuality.score || '--'}/100
+      </p>
+      <p class="analysis-text">${conclusion.companyQuality.summary || ''}</p>
+    </div>
+    ` : ''}
   </div>
-  <div class="card">
-    <div class="card-title">利润率分析</div>
-    <p>毛利率趋势: ${formatTrend(profitability?.marginAnalysis?.grossMarginTrend)} | 
-       净利率趋势: ${formatTrend(profitability?.marginAnalysis?.netMarginTrend)}</p>
-    <p>${profitability?.marginAnalysis?.analysis || ''}</p>
+
+  <div class="page-break"></div>
+
+  <!-- 商业模式与护城河分析 -->
+  <div id="business-model">
+    <h2>🏰 2. 商业模式与护城河分析</h2>
+    
+    ${bmSummary.oneSentence || bmSummary.moatStrength ? `
+    <!-- 护城河概览 -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">护城河强度</div>
+        <div class="metric-value ${getMoatColorClass(bmSummary.moatStrength)}">${bmSummary.moatStrength || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">护城河类型</div>
+        <div class="metric-value">${bmSummary.moatType || primaryMoat.type || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">护城河持久性</div>
+        <div class="metric-value">${bmSummary.moatDurability || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">商业模式</div>
+        <div class="metric-value">${bmSummary.modelType || revenueModel.type || '--'}</div>
+      </div>
+    </div>
+    
+    ${bmSummary.oneSentence ? `
+    <div class="highlight-box">
+      <strong>核心结论：</strong>${bmSummary.oneSentence}
+    </div>
+    ` : ''}
+    ` : '<p class="analysis-text">商业模式分析数据暂未生成</p>'}
+    
+    <!-- 护城河深度分析 -->
+    ${primaryMoat.description || moatAnalysis.moatConclusion ? `
+    <div class="detail-section moat avoid-break">
+      <div class="detail-title moat">🛡️ 护城河深度分析</div>
+      ${primaryMoat.description ? `<p class="analysis-text">${primaryMoat.description}</p>` : ''}
+      
+      ${primaryMoat.evidence && primaryMoat.evidence.length > 0 ? `
+      <h4>支撑证据</h4>
+      <ul>
+        ${primaryMoat.evidence.map((e: string) => `<li class="analysis-text">✓ ${e}</li>`).join('')}
+      </ul>
+      ` : ''}
+      
+      ${moatAnalysis.secondaryMoats && moatAnalysis.secondaryMoats.length > 0 ? `
+      <h4>次要护城河</h4>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        ${moatAnalysis.secondaryMoats.map((m: any) => `<span class="badge badge-yellow">${m.type}: ${m.strength}</span>`).join('')}
+      </div>
+      ` : ''}
+      
+      ${moatAnalysis.moatThreats && moatAnalysis.moatThreats.length > 0 ? `
+      <div class="warning-box">
+        <strong>⚠️ 护城河威胁</strong>
+        <ul>
+          ${moatAnalysis.moatThreats.map((t: string) => `<li>${t}</li>`).join('')}
+        </ul>
+      </div>
+      ` : ''}
+      
+      ${moatAnalysis.moatConclusion ? `
+      <div class="highlight-box">
+        <strong>护城河结论：</strong>${moatAnalysis.moatConclusion}
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 商业模式深度分析 -->
+    ${valueProposition.description || revenueModel.description || model.sustainability ? `
+    <div class="detail-section business avoid-break">
+      <div class="detail-title business">💼 商业模式深度分析</div>
+      
+      ${valueProposition.description ? `
+      <h4>价值主张</h4>
+      <p class="analysis-text">${valueProposition.description}</p>
+      ${valueProposition.core ? `<p class="analysis-text"><strong>核心价值：</strong>「${valueProposition.core}」</p>` : ''}
+      ` : ''}
+      
+      ${revenueModel.description ? `
+      <h4>盈利模式</h4>
+      <p class="analysis-text">${revenueModel.description}</p>
+      ${revenueModel.pricingPower ? `<p class="analysis-text"><strong>定价权：</strong>${revenueModel.pricingPower}</p>` : ''}
+      ` : ''}
+      
+      ${model.scalability?.description ? `
+      <h4>可扩展性分析</h4>
+      <p class="analysis-text">${model.scalability.description}</p>
+      ${model.scalability.marginalCost ? `<p class="analysis-text"><strong>边际成本：</strong>${model.scalability.marginalCost}</p>` : ''}
+      ` : ''}
+      
+      ${model.sustainability?.description ? `
+      <div class="highlight-box">
+        <strong>可持续性 (${model.sustainability.level || '--'})：</strong>${model.sustainability.description}
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 企业文化与治理 -->
+    ${culture.corporateCulture || culture.management || culture.governance ? `
+    <div class="detail-section avoid-break" style="border-left-color: #10b981;">
+      <div class="detail-title" style="color: #059669;">👥 企业文化与治理</div>
+      
+      ${culture.corporateCulture?.description ? `
+      <h4>企业文化</h4>
+      <p class="analysis-text">${culture.corporateCulture.description}</p>
+      ${culture.corporateCulture.strengths?.length ? `
+      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+        ${culture.corporateCulture.strengths.map((s: string) => `<span class="badge badge-green">${s}</span>`).join('')}
+      </div>
+      ` : ''}
+      ` : ''}
+      
+      ${culture.management?.trackRecord ? `
+      <h4>管理层评估</h4>
+      <p class="analysis-text">${culture.management.trackRecord}</p>
+      ${culture.management.founderInfluence ? `<p class="analysis-text"><strong>创始人影响：</strong>${culture.management.founderInfluence}</p>` : ''}
+      ` : ''}
+      
+      ${culture.governance?.quality ? `
+      <p class="analysis-text"><strong>治理质量：</strong>${culture.governance.quality}</p>
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 投资含义 -->
+    ${investmentImpl.summary ? `
+    <div class="card avoid-break">
+      <div class="card-title">💡 投资含义</div>
+      <p class="analysis-text">${investmentImpl.summary}</p>
+      ${investmentImpl.positives?.length ? `
+      <p class="analysis-text"><strong>积极因素：</strong>${investmentImpl.positives.join('、')}</p>
+      ` : ''}
+      ${investmentImpl.negatives?.length ? `
+      <p class="analysis-text"><strong>风险因素：</strong>${investmentImpl.negatives.join('、')}</p>
+      ` : ''}
+    </div>
+    ` : ''}
   </div>
-  <div class="card">
-    <div class="card-title">盈利可持续性</div>
-    <p>评分: ${profitability?.sustainability?.score || '--'}/100</p>
-    <p>${profitability?.sustainability?.conclusion || ''}</p>
+
+  <div class="page-break"></div>
+
+  <!-- 财务报表分析 -->
+  <div id="financial">
+    <h2>📊 3. 财务报表分析</h2>
+    
+    <!-- 核心指标概览 -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">营收增长</div>
+        <div class="metric-value ${getGrowthColorClass(pSummary.revenueGrowth)}">${pSummary.revenueGrowth || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">资产负债率</div>
+        <div class="metric-value">${bSummary.debtRatio || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">经营现金流</div>
+        <div class="metric-value">${cSummary.operatingCashFlow || cSummary.cashFlowHealth || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">盈利质量</div>
+        <div class="metric-value ${getQualityColorClass(eqSummary.overallQuality)}">${eqSummary.overallQuality || '--'}</div>
+      </div>
+    </div>
+
+    <!-- 3.1 利润表分析 -->
+    <h3>3.1 利润表分析</h3>
+    <div class="detail-section profit avoid-break">
+      <div class="detail-title profit">📈 利润表深度分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">毛利率</div>
+          <div class="metric-value">${pSummary.grossMargin || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">净利率</div>
+          <div class="metric-value">${pSummary.netMargin || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">盈利可持续性</div>
+          <div class="metric-value">${pSummary.sustainability || '--'}</div>
+        </div>
+      </div>
+      
+      ${pSummary.oneSentence ? `
+      <div class="highlight-box">
+        <strong>核心结论：</strong>${pSummary.oneSentence}
+      </div>
+      ` : ''}
+      
+      ${pDetail.revenueAnalysis ? `
+      <h4>营收分析</h4>
+      ${pDetail.revenueAnalysis.trend ? `<p class="analysis-text">${pDetail.revenueAnalysis.trend}</p>` : ''}
+      ${pDetail.revenueAnalysis.drivers ? `<p class="analysis-text"><strong>驱动因素：</strong>${pDetail.revenueAnalysis.drivers}</p>` : ''}
+      ${pDetail.revenueAnalysis.quality ? `<p class="analysis-text"><strong>营收质量：</strong>${pDetail.revenueAnalysis.quality}</p>` : ''}
+      ` : ''}
+      
+      ${pDetail.profitabilityAnalysis ? `
+      <h4>盈利能力分析</h4>
+      ${pDetail.profitabilityAnalysis.grossMarginTrend ? `<p class="analysis-text">${pDetail.profitabilityAnalysis.grossMarginTrend}</p>` : ''}
+      ${pDetail.profitabilityAnalysis.netMarginTrend ? `<p class="analysis-text">${pDetail.profitabilityAnalysis.netMarginTrend}</p>` : ''}
+      ${pDetail.profitabilityAnalysis.costControl ? `<p class="analysis-text"><strong>成本控制：</strong>${pDetail.profitabilityAnalysis.costControl}</p>` : ''}
+      ` : ''}
+      
+      ${pDetail.competitivePosition ? `
+      <h4>竞争地位</h4>
+      ${pDetail.competitivePosition.industryComparison ? `<p class="analysis-text">${pDetail.competitivePosition.industryComparison}</p>` : ''}
+      ${pDetail.competitivePosition.pricingPower ? `<p class="analysis-text"><strong>定价能力：</strong>${pDetail.competitivePosition.pricingPower}</p>` : ''}
+      ` : ''}
+    </div>
+
+    <!-- 3.2 资产负债表分析 -->
+    <h3>3.2 资产负债表分析</h3>
+    <div class="detail-section balance avoid-break">
+      <div class="detail-title balance">⚖️ 资产负债表深度分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">流动比率</div>
+          <div class="metric-value">${bSummary.currentRatio || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">速动比率</div>
+          <div class="metric-value">${bSummary.quickRatio || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">财务健康</div>
+          <div class="metric-value ${getHealthColorClass(bSummary.financialHealth)}">${bSummary.financialHealth || '--'}</div>
+        </div>
+      </div>
+      
+      ${bSummary.oneSentence ? `
+      <div class="highlight-box">
+        <strong>核心结论：</strong>${bSummary.oneSentence}
+      </div>
+      ` : ''}
+      
+      ${bDetail.assetStructure ? `
+      <h4>资产结构</h4>
+      ${bDetail.assetStructure.composition ? `<p class="analysis-text">${bDetail.assetStructure.composition}</p>` : ''}
+      ${bDetail.assetStructure.quality ? `<p class="analysis-text"><strong>资产质量：</strong>${bDetail.assetStructure.quality}</p>` : ''}
+      ${bDetail.assetStructure.efficiency ? `<p class="analysis-text"><strong>周转效率：</strong>${bDetail.assetStructure.efficiency}</p>` : ''}
+      ` : ''}
+      
+      ${bDetail.liabilityStructure ? `
+      <h4>负债结构</h4>
+      ${bDetail.liabilityStructure.composition ? `<p class="analysis-text">${bDetail.liabilityStructure.composition}</p>` : ''}
+      ${bDetail.liabilityStructure.repaymentPressure ? `<p class="analysis-text"><strong>偿债压力：</strong>${bDetail.liabilityStructure.repaymentPressure}</p>` : ''}
+      ${bDetail.liabilityStructure.financingCost ? `<p class="analysis-text"><strong>融资成本：</strong>${bDetail.liabilityStructure.financingCost}</p>` : ''}
+      ` : ''}
+      
+      ${bDetail.capitalStructure ? `
+      <h4>资本结构</h4>
+      ${bDetail.capitalStructure.equityRatio ? `<p class="analysis-text"><strong>股东权益：</strong>${bDetail.capitalStructure.equityRatio}</p>` : ''}
+      ${bDetail.capitalStructure.retainedEarnings ? `<p class="analysis-text"><strong>留存收益：</strong>${bDetail.capitalStructure.retainedEarnings}</p>` : ''}
+      ${bDetail.capitalStructure.capitalEfficiency ? `<p class="analysis-text"><strong>资本效率：</strong>${bDetail.capitalStructure.capitalEfficiency}</p>` : ''}
+      ` : ''}
+    </div>
+
+    <div class="page-break"></div>
+
+    <!-- 3.3 现金流量表分析 -->
+    <h3>3.3 现金流量表分析</h3>
+    <div class="detail-section cashflow avoid-break">
+      <div class="detail-title cashflow">💰 现金流量表深度分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">自由现金流</div>
+          <div class="metric-value">${cSummary.freeCashFlow || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">现金流趋势</div>
+          <div class="metric-value ${getTrendColorClass(cSummary.cashFlowTrend)}">${cSummary.cashFlowTrend || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">现金充裕度</div>
+          <div class="metric-value">${cSummary.cashAdequacy || '--'}</div>
+        </div>
+      </div>
+      
+      ${cSummary.oneSentence ? `
+      <div class="highlight-box">
+        <strong>核心结论：</strong>${cSummary.oneSentence}
+      </div>
+      ` : ''}
+      
+      ${cDetail.operatingCashFlow ? `
+      <h4>经营活动现金流</h4>
+      ${cDetail.operatingCashFlow.trend ? `<p class="analysis-text">${cDetail.operatingCashFlow.trend}</p>` : ''}
+      ${cDetail.operatingCashFlow.quality ? `<p class="analysis-text"><strong>现金流质量：</strong>${cDetail.operatingCashFlow.quality}</p>` : ''}
+      ${cDetail.operatingCashFlow.sustainability ? `<p class="analysis-text"><strong>可持续性：</strong>${cDetail.operatingCashFlow.sustainability}</p>` : ''}
+      ` : ''}
+      
+      ${cDetail.investingCashFlow ? `
+      <h4>投资活动现金流</h4>
+      ${cDetail.investingCashFlow.capexAnalysis ? `<p class="analysis-text"><strong>资本支出：</strong>${cDetail.investingCashFlow.capexAnalysis}</p>` : ''}
+      ${cDetail.investingCashFlow.investmentStrategy ? `<p class="analysis-text"><strong>投资策略：</strong>${cDetail.investingCashFlow.investmentStrategy}</p>` : ''}
+      ` : ''}
+      
+      ${cDetail.financingCashFlow ? `
+      <h4>筹资活动现金流</h4>
+      ${cDetail.financingCashFlow.dividendPolicy ? `<p class="analysis-text"><strong>分红政策：</strong>${cDetail.financingCashFlow.dividendPolicy}</p>` : ''}
+      ${cDetail.financingCashFlow.debtManagement ? `<p class="analysis-text"><strong>债务管理：</strong>${cDetail.financingCashFlow.debtManagement}</p>` : ''}
+      ` : ''}
+      
+      ${cDetail.freeCashFlowAnalysis ? `
+      <div class="highlight-box">
+        <strong>自由现金流分析：</strong>${cDetail.freeCashFlowAnalysis.trend || cDetail.freeCashFlowAnalysis}
+        ${cDetail.freeCashFlowAnalysis.adequacy ? `<br><strong>充裕度：</strong>${cDetail.freeCashFlowAnalysis.adequacy}` : ''}
+      </div>
+      ` : ''}
+    </div>
+
+    <!-- 3.4 三表联动分析 -->
+    <h3>3.4 三表联动分析（盈利质量验证）</h3>
+    <div class="detail-section earnings avoid-break">
+      <div class="detail-title earnings">🔗 三表联动深度分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">现金/利润匹配</div>
+          <div class="metric-value ${getMatchColorClass(eqSummary.cashEarningsRatio || eqSummary.cashEarningsMatch)}">${eqSummary.cashEarningsRatio || eqSummary.cashEarningsMatch || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">营收质量</div>
+          <div class="metric-value ${getQualityColorClass(eqSummary.revenueQuality)}">${eqSummary.revenueQuality || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">财务操纵风险</div>
+          <div class="metric-value ${getRiskColorClass(eqSummary.financialManipulationRisk)}">${eqSummary.financialManipulationRisk || '--'}</div>
+        </div>
+      </div>
+      
+      ${eqSummary.oneSentence ? `
+      <div class="highlight-box">
+        <strong>核心结论：</strong>${eqSummary.oneSentence}
+      </div>
+      ` : ''}
+      
+      ${eqDetail.cashEarningsAnalysis ? `
+      <h4>现金利润匹配分析</h4>
+      ${eqDetail.cashEarningsAnalysis.ratio ? `<p class="analysis-text"><strong>现金利润比：</strong>${eqDetail.cashEarningsAnalysis.ratio}</p>` : ''}
+      ${eqDetail.cashEarningsAnalysis.analysis ? `<p class="analysis-text">${eqDetail.cashEarningsAnalysis.analysis}</p>` : ''}
+      ` : ''}
+      
+      ${eqDetail.revenueQualityAnalysis ? `
+      <h4>营收质量分析</h4>
+      ${eqDetail.revenueQualityAnalysis.receivablesAnalysis ? `<p class="analysis-text"><strong>应收账款：</strong>${eqDetail.revenueQualityAnalysis.receivablesAnalysis}</p>` : ''}
+      ${eqDetail.revenueQualityAnalysis.concentration ? `<p class="analysis-text"><strong>客户集中度：</strong>${eqDetail.revenueQualityAnalysis.concentration}</p>` : ''}
+      ` : ''}
+      
+      ${eqDetail.threeStatementLinkage ? `
+      <h4>三表联动验证</h4>
+      ${eqDetail.threeStatementLinkage.profitCashConsistency ? `<p class="analysis-text"><strong>利润现金一致性：</strong>${eqDetail.threeStatementLinkage.profitCashConsistency}</p>` : ''}
+      ${eqDetail.threeStatementLinkage.assetLiabilityMatch ? `<p class="analysis-text"><strong>资产负债匹配：</strong>${eqDetail.threeStatementLinkage.assetLiabilityMatch}</p>` : ''}
+      ${eqDetail.threeStatementLinkage.overallAssessment ? `
+      <div class="highlight-box">
+        <strong>整体评估：</strong>${eqDetail.threeStatementLinkage.overallAssessment}
+      </div>
+      ` : ''}
+      ` : ''}
+      
+      ${(earningsQuality as any).redFlags && (earningsQuality as any).redFlags.length > 0 ? `
+      <div class="danger-box">
+        <strong>⚠️ 财务预警信号</strong>
+        <ul>
+          ${(earningsQuality as any).redFlags.map((f: string) => `<li>${f}</li>`).join('')}
+        </ul>
+      </div>
+      ` : ''}
+    </div>
   </div>
-  
+
+  <div class="page-break"></div>
+
+  <!-- 风险评估 -->
+  <div id="risk">
+    <h2>⚠️ 4. 风险评估</h2>
+    
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">综合风险</div>
+        <div class="metric-value ${getRiskColorClass(parseRisk(rSummary.overallRisk))}">${parseRisk(rSummary.overallRisk)}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">负债风险</div>
+        <div class="metric-value ${getRiskColorClass(parseRisk(rSummary.debtRisk))}">${parseRisk(rSummary.debtRisk)}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">流动性风险</div>
+        <div class="metric-value ${getRiskColorClass(parseRisk(rSummary.liquidityRisk))}">${parseRisk(rSummary.liquidityRisk)}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">运营风险</div>
+        <div class="metric-value ${getRiskColorClass(parseRisk(rSummary.operationalRisk))}">${parseRisk(rSummary.operationalRisk)}</div>
+      </div>
+    </div>
+    
+    ${rSummary.oneSentence ? `
+    <div class="warning-box">
+      <strong>风险提示：</strong>${rSummary.oneSentence}
+    </div>
+    ` : ''}
+    
+    <div class="detail-section risk avoid-break">
+      <div class="detail-title risk">🔍 风险详细分析</div>
+      
+      ${rDetail.debtRisk ? `
+      <h4>负债风险详情</h4>
+      ${rDetail.debtRisk.analysis ? `<p class="analysis-text">${rDetail.debtRisk.analysis}</p>` : ''}
+      ${rDetail.debtRisk.debtToEquity ? `<p class="analysis-text"><strong>资产负债率：</strong>${rDetail.debtRisk.debtToEquity}</p>` : ''}
+      ${rDetail.debtRisk.interestCoverage ? `<p class="analysis-text"><strong>利息保障倍数：</strong>${rDetail.debtRisk.interestCoverage}</p>` : ''}
+      ` : ''}
+      
+      ${rDetail.liquidityRisk ? `
+      <h4>流动性风险详情</h4>
+      ${rDetail.liquidityRisk.analysis ? `<p class="analysis-text">${rDetail.liquidityRisk.analysis}</p>` : ''}
+      ${rDetail.liquidityRisk.currentRatio ? `<p class="analysis-text"><strong>流动比率：</strong>${rDetail.liquidityRisk.currentRatio}</p>` : ''}
+      ${rDetail.liquidityRisk.quickRatio ? `<p class="analysis-text"><strong>速动比率：</strong>${rDetail.liquidityRisk.quickRatio}</p>` : ''}
+      ` : ''}
+      
+      ${rDetail.operationalRisk ? `
+      <h4>运营风险详情</h4>
+      ${rDetail.operationalRisk.analysis ? `<p class="analysis-text">${rDetail.operationalRisk.analysis}</p>` : ''}
+      ${rDetail.operationalRisk.inventoryRisk ? `<p class="analysis-text"><strong>存货风险：</strong>${rDetail.operationalRisk.inventoryRisk}</p>` : ''}
+      ${rDetail.operationalRisk.receivablesRisk ? `<p class="analysis-text"><strong>应收账款风险：</strong>${rDetail.operationalRisk.receivablesRisk}</p>` : ''}
+      ` : ''}
+      
+      ${rDetail.marketRisk ? `
+      <h4>市场风险</h4>
+      ${rDetail.marketRisk.cyclicality ? `<p class="analysis-text"><strong>周期性：</strong>${rDetail.marketRisk.cyclicality}</p>` : ''}
+      ${rDetail.marketRisk.competition ? `<p class="analysis-text"><strong>竞争风险：</strong>${rDetail.marketRisk.competition}</p>` : ''}
+      ${rDetail.marketRisk.regulation ? `<p class="analysis-text"><strong>监管风险：</strong>${rDetail.marketRisk.regulation}</p>` : ''}
+      ` : ''}
+    </div>
+    
+    ${(risk as any).riskFactors && (risk as any).riskFactors.length > 0 ? `
+    <div class="danger-box">
+      <strong>⚠️ 主要风险因素</strong>
+      <ul>
+        ${(risk as any).riskFactors.map((f: string) => `<li>${f}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+    
+    ${(risk as any).riskMitigations && (risk as any).riskMitigations.length > 0 ? `
+    <div class="highlight-box">
+      <strong>✅ 风险缓释因素</strong>
+      <ul>
+        ${(risk as any).riskMitigations.map((m: string) => `<li>${m}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+  </div>
+
+  <!-- 投资结论 -->
+  <div id="conclusion">
+    <h2>📋 5. 投资结论</h2>
+    
+    <div class="card avoid-break">
+      <div class="card-title">💎 投资价值评估</div>
+      <p class="analysis-text">
+        <strong>长期价值：</strong> ${conclusion?.investmentValue?.hasLongTermValue ? '✅ 具有长期投资价值' : '⚠️ 价值有待验证'}
+      </p>
+      <p class="analysis-text">${conclusion?.investmentValue?.summary || ''}</p>
+    </div>
+    
+    <div class="card avoid-break">
+      <div class="card-title">⚖️ 风险收益评估</div>
+      <p class="analysis-text">
+        <strong>风险可接受度：</strong> ${conclusion?.riskAssessment?.isAcceptable ? '✅ 风险可接受' : '⚠️ 风险较高'}
+      </p>
+      ${conclusion?.riskAssessment?.mainRisks?.length ? `
+      <p class="analysis-text"><strong>主要风险：</strong>${conclusion.riskAssessment.mainRisks.join('、')}</p>
+      ` : ''}
+      <p class="analysis-text">${conclusion?.riskAssessment?.summary || ''}</p>
+    </div>
+    
+    <div class="recommendation">
+      <div class="rec-action ${getRecClass(conclusion?.recommendation?.action)}">
+        最终建议: ${formatRecommendation(conclusion?.recommendation?.action) || getSmartRecommendation(report)}
+      </div>
+      <p class="analysis-text">
+        <strong>目标投资者：</strong>${formatInvestor(conclusion?.recommendation?.targetInvestor) || getSmartInvestor(report)} | 
+        <strong>投资期限：</strong>${formatTimeHorizon(conclusion?.recommendation?.timeHorizon)}
+      </p>
+      <p class="analysis-text">${conclusion?.recommendation?.summary || ''}</p>
+    </div>
+  </div>
+
+  ${options.includeComic && options.comicData ? `
   <div class="page-break"></div>
   
-  <!-- 风险评估 -->
-  <h2>⚠️ 风险评估</h2>
-  <table>
-    <tr>
-      <th>风险类型</th>
-      <th>风险等级</th>
-      <th>说明</th>
-    </tr>
-    <tr>
-      <td>负债风险</td>
-      <td><span class="risk-indicator ${getRiskClass(risk?.debtRisk?.level)}">${formatRiskLevel(risk?.debtRisk?.level)}</span></td>
-      <td>资产负债率: ${risk?.debtRisk?.debtToAssetRatio || '--'}%</td>
-    </tr>
-    <tr>
-      <td>流动性风险</td>
-      <td><span class="risk-indicator ${getRiskClass(risk?.liquidityRisk?.level)}">${formatRiskLevel(risk?.liquidityRisk?.level)}</span></td>
-      <td>流动比率: ${risk?.liquidityRisk?.currentRatio || '--'}</td>
-    </tr>
-    <tr>
-      <td>运营风险</td>
-      <td><span class="risk-indicator ${getRiskClass(risk?.operationalRisk?.level)}">${formatRiskLevel(risk?.operationalRisk?.level)}</span></td>
-      <td>${risk?.operationalRisk?.factors?.join(', ') || '--'}</td>
-    </tr>
-  </table>
-  <div class="card">
-    <div class="card-title">综合风险评估</div>
-    <p>风险评分: ${risk?.overallRisk?.score || '--'}/100 | 
-       等级: <span class="risk-indicator ${getRiskClass(risk?.overallRisk?.grade)}">${formatRiskGrade(risk?.overallRisk?.grade)}</span></p>
-    ${risk?.overallRisk?.recommendations?.length ? `
-    <p><strong>风险提示:</strong></p>
+  <!-- AI漫画解读 -->
+  <div id="comic">
+    <h2>🎨 6. AI漫画解读</h2>
+    
+    <div class="comic-section">
+      <p class="analysis-text" style="text-align: center; margin-bottom: 15px;">
+        ${options.comicData.summary || '以漫画形式解读财报分析结果，让财务数据更易理解'}
+      </p>
+      
+      <div class="comic-grid">
+        ${options.comicData.panels.map((panel, index) => `
+        <div class="comic-panel avoid-break">
+          ${panel.imageUrl && !panel.imageUrl.includes('placeholder') ? 
+            `<img src="${panel.imageUrl}" alt="Panel ${index + 1}" />` : 
+            `<div style="background: #f0f0f0; height: 200px; display: flex; align-items: center; justify-content: center; color: #999;">图片加载中...</div>`
+          }
+          <div class="comic-caption">
+            <strong>第${index + 1}页</strong>: ${panel.caption || ''}
+            ${panel.dialogue ? `<br><em>"${panel.dialogue}"</em>` : ''}
+          </div>
+        </div>
+        `).join('')}
+      </div>
+    </div>
+  </div>
+  ` : ''}
+
+  <!-- 数据来源 -->
+  <div class="data-source">
+    <strong>📊 数据来源声明</strong>
+    <p>本报告数据来源于以下渠道：</p>
     <ul>
-      ${risk.overallRisk.recommendations.map(r => `<li>${r}</li>`).join('')}
+      <li><strong>主要来源：</strong>上海证券交易所、深圳证券交易所、巨潮资讯网</li>
+      <li><strong>数据接口：</strong>Tushare 金融数据接口 (tushare.pro)</li>
+      <li><strong>分析引擎：</strong>VectorEngine AI 智能分析系统</li>
     </ul>
-    ` : ''}
   </div>
-  
-  <!-- 资产负债分析 -->
-  <h2>📊 资产负债分析</h2>
-  <div class="card">
-    <div class="card-title">资产质量</div>
-    <p>现金状况: ${formatCashPosition(balanceSheet?.assetQuality?.cashPosition)} | 
-       应收账款风险: ${formatRiskLevel(balanceSheet?.assetQuality?.receivablesRisk)}</p>
-    <p>${balanceSheet?.assetQuality?.analysis || ''}</p>
+
+  <!-- 免责声明 -->
+  <div class="disclaimer">
+    <strong>⚠️ 重要免责声明</strong>
+    <p>本报告由 Genspark AI 财报分析系统自动生成，仅供投资参考，不构成任何投资建议。</p>
+    <ul>
+      <li>本报告基于公开财务数据进行分析，不保证数据的完整性和准确性</li>
+      <li>投资决策应结合个人风险承受能力和投资目标</li>
+      <li>过往业绩不代表未来表现，股市有风险，投资需谨慎</li>
+      <li>AI分析结果仅供参考，最终投资决策应由投资者自行判断</li>
+    </ul>
   </div>
-  <div class="card">
-    <div class="card-title">杠杆分析</div>
-    <p>负债水平: ${formatDebtLevel(balanceSheet?.leverageAnalysis?.debtLevel)} | 
-       利息保障倍数: ${balanceSheet?.leverageAnalysis?.interestCoverage || '--'}</p>
-    <p>${balanceSheet?.leverageAnalysis?.analysis || ''}</p>
-  </div>
-  
-  <!-- 现金流分析 -->
-  <h2>💵 现金流分析</h2>
-  <div class="card">
-    <div class="card-title">经营现金流</div>
-    <p>质量: ${formatCFQuality(cashFlow?.operatingCashFlow?.quality)} | 
-       利润转化率: ${cashFlow?.operatingCashFlow?.profitConversion || '--'}%</p>
-    <p>${cashFlow?.operatingCashFlow?.analysis || ''}</p>
-  </div>
-  <div class="card">
-    <div class="card-title">自由现金流</div>
-    <p>趋势: ${cashFlow?.freeCashFlow?.trend === 'positive' ? '正向' : '负向'}</p>
-    <p>${cashFlow?.freeCashFlow?.analysis || ''}</p>
-  </div>
-  
-  <!-- 公司质量总结 -->
-  <h2>🏆 公司质量总结</h2>
-  <div class="card">
-    <p><strong>健康状况:</strong> ${conclusion?.companyQuality?.isHealthy ? '✅ 健康' : '⚠️ 需要关注'}</p>
-    <p>${conclusion?.companyQuality?.summary || ''}</p>
-  </div>
-  <div class="card">
-    <p><strong>投资价值:</strong> ${conclusion?.investmentValue?.hasLongTermValue ? '✅ 具有长期价值' : '⚠️ 价值有待验证'}</p>
-    <p>${conclusion?.investmentValue?.summary || ''}</p>
-  </div>
-  <div class="card">
-    <p><strong>风险评估:</strong> ${conclusion?.riskAssessment?.isAcceptable ? '✅ 风险可接受' : '⚠️ 风险较高'}</p>
-    ${conclusion?.riskAssessment?.mainRisks?.length ? `
-    <p>主要风险: ${conclusion.riskAssessment.mainRisks.join(', ')}</p>
-    ` : ''}
-    <p>${conclusion?.riskAssessment?.summary || ''}</p>
-  </div>
-  
+
   <div class="footer">
     <p>本报告由 Genspark AI 财报分析系统自动生成</p>
     <p>报告仅供参考，不构成投资建议。投资有风险，入市需谨慎。</p>
-    <p>© ${new Date().getFullYear()} Genspark Financial Analysis</p>
+    <p>© ${new Date().getFullYear()} Genspark Financial Analysis | 生成时间: ${new Date().toLocaleString('zh-CN')}</p>
   </div>
 </body>
 </html>
   `;
 }
 
-// 辅助函数
+// ========== 辅助函数 ==========
+
 function formatRecommendation(action?: string): string {
   const map: Record<string, string> = {
     strong_buy: '强烈买入',
@@ -415,7 +1139,7 @@ function formatRecommendation(action?: string): string {
     sell: '卖出',
     strong_sell: '强烈卖出',
   };
-  return map[action || ''] || '--';
+  return map[action || ''] || '';
 }
 
 function formatInvestor(type?: string): string {
@@ -424,7 +1148,7 @@ function formatInvestor(type?: string): string {
     growth: '成长型',
     aggressive: '激进型',
   };
-  return map[type || ''] || '--';
+  return map[type || ''] || '';
 }
 
 function formatValuation(val?: string): string {
@@ -433,7 +1157,16 @@ function formatValuation(val?: string): string {
     fair: '合理',
     overvalued: '高估',
   };
-  return map[val || ''] || '--';
+  return map[val || ''] || '';
+}
+
+function formatTimeHorizon(horizon?: string): string {
+  const map: Record<string, string> = {
+    short: '短期(3-6个月)',
+    medium: '中期(6-12个月)',
+    long: '长期(1年以上)',
+  };
+  return map[horizon || ''] || '中长期';
 }
 
 function getRecClass(action?: string): string {
@@ -442,72 +1175,122 @@ function getRecClass(action?: string): string {
   return 'rec-sell';
 }
 
-function formatTrend(trend?: string): string {
-  const map: Record<string, string> = {
-    growing: '📈 增长',
-    stable: '➡️ 稳定',
-    declining: '📉 下降',
-    improving: '📈 改善',
-  };
-  return map[trend || ''] || '--';
+function parseRisk(val?: string): string {
+  if (!val) return '--';
+  return val.replace(/^(负债风险|流动性风险|运营风险|综合风险评级)[：:]/g, '').trim();
 }
 
-function formatRiskLevel(level?: string): string {
-  const map: Record<string, string> = {
-    low: '低',
-    moderate: '中等',
-    high: '高',
-    critical: '严重',
-  };
-  return map[level || ''] || '--';
+// 智能推断函数 - 当数据缺失时提供合理默认值
+function getSmartScore(report: Partial<AnalysisReport>): string {
+  const risk = report.riskResult as any;
+  if (risk?.summary?.overallRisk) {
+    const riskLevel = parseRisk(risk.summary.overallRisk);
+    if (riskLevel === '低' || riskLevel === '安全') return '80+';
+    if (riskLevel === '中' || riskLevel === '适中') return '60-80';
+    return '< 60';
+  }
+  return '--';
 }
 
-function getRiskClass(level?: string): string {
-  if (level === 'low') return 'risk-low';
-  if (level === 'moderate') return 'risk-moderate';
-  if (level === 'high') return 'risk-high';
-  if (level === 'critical') return 'risk-critical';
-  return '';
+function getSmartRecommendation(report: Partial<AnalysisReport>): string {
+  const risk = report.riskResult as any;
+  const profitability = report.profitabilityResult as any;
+  
+  if (risk?.summary?.overallRisk) {
+    const riskLevel = parseRisk(risk.summary.overallRisk);
+    const sustainability = profitability?.summary?.sustainability;
+    
+    if (riskLevel === '低' || riskLevel === '安全') {
+      return sustainability === '高' ? '买入' : '持有';
+    }
+    if (riskLevel === '中' || riskLevel === '适中') {
+      return '持有';
+    }
+    return '谨慎';
+  }
+  return '--';
 }
 
-function formatRiskGrade(grade?: string): string {
-  const map: Record<string, string> = {
-    safe: '安全',
-    moderate: '中等',
-    risky: '有风险',
-    dangerous: '危险',
-  };
-  return map[grade || ''] || '--';
+function getSmartInvestor(report: Partial<AnalysisReport>): string {
+  const conclusion = report.finalConclusion;
+  const risk = report.riskResult as any;
+  
+  if (conclusion?.companyQuality?.score) {
+    if (conclusion.companyQuality.score >= 80) return '稳健型';
+    if (conclusion.companyQuality.score >= 60) return '成长型';
+    return '激进型';
+  }
+  
+  if (risk?.summary?.overallRisk) {
+    const riskLevel = parseRisk(risk.summary.overallRisk);
+    if (riskLevel === '低' || riskLevel === '安全') return '稳健型';
+    if (riskLevel === '中' || riskLevel === '适中') return '成长型';
+    return '激进型';
+  }
+  return '--';
 }
 
-function formatCashPosition(pos?: string): string {
-  const map: Record<string, string> = {
-    strong: '充裕',
-    adequate: '适中',
-    weak: '不足',
-  };
-  return map[pos || ''] || '--';
+function getSmartValuation(report: Partial<AnalysisReport>): string {
+  const profitability = report.profitabilityResult as any;
+  const balanceSheet = report.balanceSheetResult as any;
+  
+  const sustainability = profitability?.summary?.sustainability;
+  const financialHealth = balanceSheet?.summary?.financialHealth;
+  
+  if (sustainability === '高' && (financialHealth === '优秀' || financialHealth === '良好')) {
+    return '合理';
+  }
+  if (sustainability === '低' || financialHealth === '较差') {
+    return '高估';
+  }
+  return '--';
 }
 
-function formatDebtLevel(level?: string): string {
-  const map: Record<string, string> = {
-    safe: '安全',
-    moderate: '适中',
-    high: '较高',
-    dangerous: '危险',
-  };
-  return map[level || ''] || '--';
+// 颜色样式函数
+function getMoatColorClass(strength?: string): string {
+  if (strength === '极强' || strength === '强') return 'positive';
+  if (strength === '中等') return 'neutral';
+  return 'negative';
 }
 
-function formatCFQuality(quality?: string): string {
-  const map: Record<string, string> = {
-    excellent: '优秀',
-    good: '良好',
-    weak: '一般',
-    poor: '较差',
-  };
-  return map[quality || ''] || '--';
+function getGrowthColorClass(growth?: string): string {
+  if (!growth) return '';
+  if (growth.includes('+') || growth.includes('增长') || parseFloat(growth) > 0) return 'positive';
+  if (growth.includes('-') || growth.includes('下降') || parseFloat(growth) < 0) return 'negative';
+  return 'neutral';
 }
+
+function getQualityColorClass(quality?: string): string {
+  if (quality === '高' || quality === '优秀' || quality === '真实') return 'positive';
+  if (quality === '中' || quality === '良好') return 'neutral';
+  return 'negative';
+}
+
+function getHealthColorClass(health?: string): string {
+  if (health === '优秀' || health === '良好') return 'positive';
+  if (health === '一般') return 'neutral';
+  return 'negative';
+}
+
+function getTrendColorClass(trend?: string): string {
+  if (trend === '改善' || trend === '上升') return 'positive';
+  if (trend === '恶化' || trend === '下降') return 'negative';
+  return 'neutral';
+}
+
+function getMatchColorClass(match?: string): string {
+  if (match === '健康' || match === '匹配') return 'positive';
+  if (match === '不匹配') return 'negative';
+  return 'neutral';
+}
+
+function getRiskColorClass(level?: string): string {
+  if (level === '低' || level === '安全') return 'positive';
+  if (level === '中' || level === '适中') return 'neutral';
+  return 'negative';
+}
+
+// ========== 服务类 ==========
 
 export class PDFService {
   /**
