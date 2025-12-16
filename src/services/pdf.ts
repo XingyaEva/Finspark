@@ -1,7 +1,7 @@
 // PDF 报告导出服务
 // 生成财报分析的 HTML 报告，包含完整专业解读，可用于打印或转换为 PDF
 
-import type { AnalysisReport, FinalConclusionResult, ComicData } from '../types';
+import type { AnalysisReport, FinalConclusionResult, ComicData, ValuationResult, ForecastResult, BusinessInsightResult } from '../types';
 
 export interface PDFReportOptions {
   companyName: string;
@@ -50,6 +50,28 @@ export function generatePrintableReport(
   const primaryMoat = moatAnalysis.primaryMoat || {};
   const valueProposition = model.valueProposition || {};
   const revenueModel = model.revenueModel || {};
+  
+  // 估值评估数据
+  const valuation = report.valuationResult || {} as any;
+  const vSummary = valuation.summary || {};
+  const relativeVal = valuation.relativeValuation || {};
+  const intrinsicVal = valuation.intrinsicValue || {};
+  const marketSentiment = valuation.marketSentiment || {};
+  const investmentTiming = valuation.investmentImplication || {};
+  
+  // 业绩预测数据
+  const forecast = report.forecastResult || {} as any;
+  const fSummary = (forecast as any).summary || {};
+  const revenueForecast = forecast.revenueForecast || {};
+  const profitForecast = forecast.profitForecast || {};
+  const scenarioAnalysis = (forecast as any).scenarioAnalysis || {};
+  
+  // 业务洞察数据
+  const businessInsight = report.businessInsightResult || {} as any;
+  const biSummary = (businessInsight as any).summary || {};
+  const channelAnalysis = businessInsight.channelAnalysis || (businessInsight as any).channel || {};
+  const productAnalysis = businessInsight.productStructure || (businessInsight as any).product || {};
+  const industryAnalysis = businessInsight.industryPosition || (businessInsight as any).industry || {};
   
   return `
 <!DOCTYPE html>
@@ -508,9 +530,12 @@ export function generatePrintableReport(
           <li>3.4 三表联动分析</li>
         </ul>
       </li>
-      <li>4. <a href="#risk">风险评估</a></li>
-      <li>5. <a href="#conclusion">投资结论</a></li>
-      ${options.includeComic ? '<li>6. <a href="#comic">AI漫画解读</a></li>' : ''}
+      <li>4. <a href="#valuation">估值评估</a></li>
+      <li>5. <a href="#forecast">业绩预测</a></li>
+      <li>6. <a href="#insight">业务洞察</a></li>
+      <li>7. <a href="#risk">风险评估</a></li>
+      <li>8. <a href="#conclusion">投资结论</a></li>
+      ${options.includeComic ? '<li>9. <a href="#comic">AI漫画解读</a></li>' : ''}
     </ul>
   </div>
 
@@ -951,9 +976,462 @@ export function generatePrintableReport(
 
   <div class="page-break"></div>
 
+  <!-- 估值评估 -->
+  <div id="valuation">
+    <h2>💰 4. 估值评估</h2>
+    
+    ${vSummary.currentPE || vSummary.overallAssessment ? `
+    <!-- 估值核心指标 -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">PE (市盈率)</div>
+        <div class="metric-value">${vSummary.currentPE || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">PB (市净率)</div>
+        <div class="metric-value">${vSummary.currentPB || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">PS (市销率)</div>
+        <div class="metric-value">${vSummary.currentPS || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">估值结论</div>
+        <div class="metric-value ${getValuationColorClass(vSummary.overallAssessment)}">${vSummary.overallAssessment || '--'}</div>
+      </div>
+    </div>
+    
+    ${vSummary.oneSentence ? `
+    <div class="highlight-box">
+      <strong>核心结论：</strong>${vSummary.oneSentence}
+    </div>
+    ` : ''}
+    ` : '<p class="analysis-text">估值评估数据暂未生成</p>'}
+    
+    <!-- 相对估值分析 -->
+    ${relativeVal.peAnalysis || relativeVal.pbAnalysis ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #8b5cf6;">
+      <div class="detail-title" style="color: #7c3aed;">📊 相对估值分析</div>
+      
+      ${relativeVal.peAnalysis ? `
+      <h4>PE估值分析</h4>
+      <table>
+        <tr>
+          <th>指标</th>
+          <th>当前值</th>
+          <th>历史均值</th>
+          <th>行业均值</th>
+        </tr>
+        <tr>
+          <td>PE (市盈率)</td>
+          <td>${relativeVal.peAnalysis.current || '--'}</td>
+          <td>${relativeVal.peAnalysis.historicalAvg || '--'}</td>
+          <td>${relativeVal.peAnalysis.industryAvg || '--'}</td>
+        </tr>
+      </table>
+      ${relativeVal.peAnalysis.assessment ? `<p class="analysis-text">${relativeVal.peAnalysis.assessment}</p>` : ''}
+      ` : ''}
+      
+      ${relativeVal.pbAnalysis ? `
+      <h4>PB估值分析</h4>
+      <table>
+        <tr>
+          <th>指标</th>
+          <th>当前值</th>
+          <th>历史均值</th>
+          <th>行业均值</th>
+        </tr>
+        <tr>
+          <td>PB (市净率)</td>
+          <td>${relativeVal.pbAnalysis.current || '--'}</td>
+          <td>${relativeVal.pbAnalysis.historicalAvg || '--'}</td>
+          <td>${relativeVal.pbAnalysis.industryAvg || '--'}</td>
+        </tr>
+      </table>
+      ${relativeVal.pbAnalysis.assessment ? `<p class="analysis-text">${relativeVal.pbAnalysis.assessment}</p>` : ''}
+      ` : ''}
+      
+      ${relativeVal.psAnalysis ? `
+      <h4>PS估值分析</h4>
+      <table>
+        <tr>
+          <th>指标</th>
+          <th>当前值</th>
+          <th>历史均值</th>
+          <th>行业均值</th>
+        </tr>
+        <tr>
+          <td>PS (市销率)</td>
+          <td>${relativeVal.psAnalysis.current || '--'}</td>
+          <td>${relativeVal.psAnalysis.historicalAvg || '--'}</td>
+          <td>${relativeVal.psAnalysis.industryAvg || '--'}</td>
+        </tr>
+      </table>
+      ${relativeVal.psAnalysis.assessment ? `<p class="analysis-text">${relativeVal.psAnalysis.assessment}</p>` : ''}
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 内在价值分析 -->
+    ${intrinsicVal.dcfEstimate || intrinsicVal.fairValueRange ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #06b6d4;">
+      <div class="detail-title" style="color: #0891b2;">💎 内在价值分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">DCF估值</div>
+          <div class="metric-value">${intrinsicVal.dcfEstimate || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">合理价值区间</div>
+          <div class="metric-value">${intrinsicVal.fairValueRange || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">安全边际</div>
+          <div class="metric-value">${intrinsicVal.marginOfSafety || '--'}</div>
+        </div>
+      </div>
+      
+      ${intrinsicVal.assessment ? `
+      <div class="highlight-box">
+        <strong>内在价值评估：</strong>${intrinsicVal.assessment}
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 市场情绪分析 -->
+    ${marketSentiment.sentiment || marketSentiment.analysis ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #f59e0b;">
+      <div class="detail-title" style="color: #d97706;">📈 市场情绪分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">换手率</div>
+          <div class="metric-value">${marketSentiment.turnoverRate || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">量比</div>
+          <div class="metric-value">${marketSentiment.volumeRatio || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">市场情绪</div>
+          <div class="metric-value ${getSentimentColorClass(marketSentiment.sentiment)}">${marketSentiment.sentiment || '--'}</div>
+        </div>
+      </div>
+      
+      ${marketSentiment.analysis ? `<p class="analysis-text">${marketSentiment.analysis}</p>` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 投资时机建议 -->
+    ${investmentTiming.suggestedAction || investmentTiming.entryPointAssessment ? `
+    <div class="card avoid-break">
+      <div class="card-title">🎯 投资时机建议</div>
+      <div class="metrics-grid" style="grid-template-columns: repeat(4, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">建议操作</div>
+          <div class="metric-value ${getActionColorClass(investmentTiming.suggestedAction)}">${investmentTiming.suggestedAction || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">目标价</div>
+          <div class="metric-value">${investmentTiming.priceTarget || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">上涨空间</div>
+          <div class="metric-value">${investmentTiming.upside || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">投资周期</div>
+          <div class="metric-value">${investmentTiming.timeHorizon || '--'}</div>
+        </div>
+      </div>
+      ${investmentTiming.entryPointAssessment ? `<p class="analysis-text">${investmentTiming.entryPointAssessment}</p>` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 催化剂与风险 -->
+    ${(valuation.catalysts && valuation.catalysts.length > 0) || (valuation.risks && valuation.risks.length > 0) ? `
+    <div class="metrics-grid" style="grid-template-columns: repeat(2, 1fr);">
+      ${valuation.catalysts && valuation.catalysts.length > 0 ? `
+      <div class="highlight-box">
+        <strong>📈 上涨催化剂</strong>
+        <ul>
+          ${valuation.catalysts.map((c: string) => `<li>${c}</li>`).join('')}
+        </ul>
+      </div>
+      ` : ''}
+      ${valuation.risks && valuation.risks.length > 0 ? `
+      <div class="warning-box">
+        <strong>⚠️ 估值风险</strong>
+        <ul>
+          ${valuation.risks.map((r: string) => `<li>${r}</li>`).join('')}
+        </ul>
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- 业绩预测 -->
+  <div id="forecast">
+    <h2>🔮 5. 业绩预测</h2>
+    
+    ${fSummary.outlook || fSummary.confidence ? `
+    <!-- 预测概览 -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">业绩展望</div>
+        <div class="metric-value">${fSummary.outlook || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">增长预期</div>
+        <div class="metric-value ${getGrowthColorClass(fSummary.growthExpectation)}">${fSummary.growthExpectation || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">预测置信度</div>
+        <div class="metric-value">${forecast.confidence || fSummary.confidence || '--'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">管理层指引</div>
+        <div class="metric-value">${fSummary.managementGuidance || '--'}</div>
+      </div>
+    </div>
+    
+    ${fSummary.oneSentence ? `
+    <div class="highlight-box">
+      <strong>核心结论：</strong>${fSummary.oneSentence}
+    </div>
+    ` : ''}
+    ` : ''}
+    
+    <!-- 营收与利润预测 -->
+    ${revenueForecast.nextQuarter || profitForecast.nextQuarter ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #10b981;">
+      <div class="detail-title" style="color: #059669;">📊 财务预测</div>
+      
+      <h4>营收预测</h4>
+      <table>
+        <tr>
+          <th>预测期间</th>
+          <th>最低预期</th>
+          <th>预期值</th>
+          <th>最高预期</th>
+        </tr>
+        ${revenueForecast.nextQuarter ? `
+        <tr>
+          <td>下季度</td>
+          <td>${revenueForecast.nextQuarter.min || '--'}</td>
+          <td><strong>${revenueForecast.nextQuarter.expected || '--'}</strong></td>
+          <td>${revenueForecast.nextQuarter.max || '--'}</td>
+        </tr>
+        ` : ''}
+        ${revenueForecast.fullYear ? `
+        <tr>
+          <td>全年</td>
+          <td>${revenueForecast.fullYear.min || '--'}</td>
+          <td><strong>${revenueForecast.fullYear.expected || '--'}</strong></td>
+          <td>${revenueForecast.fullYear.max || '--'}</td>
+        </tr>
+        ` : ''}
+      </table>
+      
+      <h4>利润预测</h4>
+      <table>
+        <tr>
+          <th>预测期间</th>
+          <th>最低预期</th>
+          <th>预期值</th>
+          <th>最高预期</th>
+        </tr>
+        ${profitForecast.nextQuarter ? `
+        <tr>
+          <td>下季度</td>
+          <td>${profitForecast.nextQuarter.min || '--'}</td>
+          <td><strong>${profitForecast.nextQuarter.expected || '--'}</strong></td>
+          <td>${profitForecast.nextQuarter.max || '--'}</td>
+        </tr>
+        ` : ''}
+        ${profitForecast.fullYear ? `
+        <tr>
+          <td>全年</td>
+          <td>${profitForecast.fullYear.min || '--'}</td>
+          <td><strong>${profitForecast.fullYear.expected || '--'}</strong></td>
+          <td>${profitForecast.fullYear.max || '--'}</td>
+        </tr>
+        ` : ''}
+      </table>
+    </div>
+    ` : '<p class="analysis-text">业绩预测数据暂未生成</p>'}
+    
+    <!-- 情景分析 -->
+    ${scenarioAnalysis.optimistic || scenarioAnalysis.base || scenarioAnalysis.pessimistic ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #6366f1;">
+      <div class="detail-title" style="color: #4f46e5;">🎭 情景分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        ${scenarioAnalysis.optimistic ? `
+        <div class="card" style="background: #d4edda;">
+          <div class="card-title" style="color: #155724;">📈 乐观情景</div>
+          ${scenarioAnalysis.optimistic.probability ? `<p class="analysis-text"><strong>概率：</strong>${scenarioAnalysis.optimistic.probability}</p>` : ''}
+          ${scenarioAnalysis.optimistic.description ? `<p class="analysis-text">${scenarioAnalysis.optimistic.description}</p>` : ''}
+          ${scenarioAnalysis.optimistic.impact ? `<p class="analysis-text"><strong>影响：</strong>${scenarioAnalysis.optimistic.impact}</p>` : ''}
+        </div>
+        ` : ''}
+        ${scenarioAnalysis.base ? `
+        <div class="card" style="background: #fff3cd;">
+          <div class="card-title" style="color: #856404;">📊 基准情景</div>
+          ${scenarioAnalysis.base.probability ? `<p class="analysis-text"><strong>概率：</strong>${scenarioAnalysis.base.probability}</p>` : ''}
+          ${scenarioAnalysis.base.description ? `<p class="analysis-text">${scenarioAnalysis.base.description}</p>` : ''}
+          ${scenarioAnalysis.base.impact ? `<p class="analysis-text"><strong>影响：</strong>${scenarioAnalysis.base.impact}</p>` : ''}
+        </div>
+        ` : ''}
+        ${scenarioAnalysis.pessimistic ? `
+        <div class="card" style="background: #f8d7da;">
+          <div class="card-title" style="color: #721c24;">📉 悲观情景</div>
+          ${scenarioAnalysis.pessimistic.probability ? `<p class="analysis-text"><strong>概率：</strong>${scenarioAnalysis.pessimistic.probability}</p>` : ''}
+          ${scenarioAnalysis.pessimistic.description ? `<p class="analysis-text">${scenarioAnalysis.pessimistic.description}</p>` : ''}
+          ${scenarioAnalysis.pessimistic.impact ? `<p class="analysis-text"><strong>影响：</strong>${scenarioAnalysis.pessimistic.impact}</p>` : ''}
+        </div>
+        ` : ''}
+      </div>
+    </div>
+    ` : ''}
+    
+    <!-- 预测假设与风险 -->
+    ${(forecast.assumptions && forecast.assumptions.length > 0) || (forecast.risks && forecast.risks.length > 0) ? `
+    <div class="metrics-grid" style="grid-template-columns: repeat(2, 1fr);">
+      ${forecast.assumptions && forecast.assumptions.length > 0 ? `
+      <div class="card avoid-break">
+        <div class="card-title">📋 预测假设</div>
+        <ul>
+          ${forecast.assumptions.map((a: string) => `<li class="analysis-text">${a}</li>`).join('')}
+        </ul>
+      </div>
+      ` : ''}
+      ${forecast.risks && forecast.risks.length > 0 ? `
+      <div class="warning-box">
+        <strong>⚠️ 预测风险</strong>
+        <ul>
+          ${forecast.risks.map((r: string) => `<li>${r}</li>`).join('')}
+        </ul>
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    ${forecast.caveats && forecast.caveats.length > 0 ? `
+    <div class="card avoid-break" style="background: #f0f0f0;">
+      <div class="card-title">📝 注意事项</div>
+      <ul>
+        ${forecast.caveats.map((c: string) => `<li class="analysis-text">${c}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- 业务洞察 -->
+  <div id="insight">
+    <h2>🔍 6. 业务洞察</h2>
+    
+    ${biSummary.oneSentence || businessInsight.keyFindings ? `
+    ${biSummary.oneSentence ? `
+    <div class="highlight-box">
+      <strong>核心洞察：</strong>${biSummary.oneSentence}
+    </div>
+    ` : ''}
+    ` : ''}
+    
+    <!-- 渠道分析 -->
+    ${channelAnalysis.changes || channelAnalysis.description || channelAnalysis.trend ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #ec4899;">
+      <div class="detail-title" style="color: #db2777;">🏪 渠道分析</div>
+      
+      ${channelAnalysis.description ? `<p class="analysis-text">${channelAnalysis.description}</p>` : ''}
+      
+      ${channelAnalysis.changes && channelAnalysis.changes.length > 0 ? `
+      <h4>渠道变化</h4>
+      <ul>
+        ${channelAnalysis.changes.map((c: string) => `<li class="analysis-text">${c}</li>`).join('')}
+      </ul>
+      ` : ''}
+      
+      ${channelAnalysis.impact ? `
+      <div class="highlight-box">
+        <strong>影响评估：</strong>${channelAnalysis.impact}
+      </div>
+      ` : ''}
+      
+      ${channelAnalysis.trend ? `<p class="analysis-text"><strong>渠道趋势：</strong>${channelAnalysis.trend}</p>` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 产品分析 -->
+    ${productAnalysis.changes || productAnalysis.description || productAnalysis.trend ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #14b8a6;">
+      <div class="detail-title" style="color: #0d9488;">📦 产品结构分析</div>
+      
+      ${productAnalysis.description ? `<p class="analysis-text">${productAnalysis.description}</p>` : ''}
+      
+      ${productAnalysis.changes && productAnalysis.changes.length > 0 ? `
+      <h4>产品变化</h4>
+      <ul>
+        ${productAnalysis.changes.map((c: string) => `<li class="analysis-text">${c}</li>`).join('')}
+      </ul>
+      ` : ''}
+      
+      ${productAnalysis.trend ? `
+      <div class="highlight-box">
+        <strong>产品趋势：</strong>${productAnalysis.trend}
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 行业分析 -->
+    ${industryAnalysis.cyclicalImpact || industryAnalysis.competitivePosition || industryAnalysis.marketTrend ? `
+    <div class="detail-section avoid-break" style="border-left: 4px solid #f97316;">
+      <div class="detail-title" style="color: #ea580c;">🏭 行业地位分析</div>
+      
+      <div class="metrics-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="metric-card">
+          <div class="metric-label">周期影响</div>
+          <div class="metric-value">${industryAnalysis.cyclicalImpact || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">竞争地位</div>
+          <div class="metric-value">${industryAnalysis.competitivePosition || '--'}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">市场趋势</div>
+          <div class="metric-value">${industryAnalysis.marketTrend || '--'}</div>
+        </div>
+      </div>
+      
+      ${industryAnalysis.analysis ? `<p class="analysis-text">${industryAnalysis.analysis}</p>` : ''}
+    </div>
+    ` : ''}
+    
+    <!-- 关键发现 -->
+    ${businessInsight.keyFindings && businessInsight.keyFindings.length > 0 ? `
+    <div class="card avoid-break">
+      <div class="card-title">💡 关键发现</div>
+      <ul>
+        ${businessInsight.keyFindings.map((f: string, i: number) => `<li class="analysis-text"><strong>${i + 1}.</strong> ${f}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+  </div>
+
+  <div class="page-break"></div>
+
   <!-- 风险评估 -->
   <div id="risk">
-    <h2>⚠️ 4. 风险评估</h2>
+    <h2>⚠️ 7. 风险评估</h2>
     
     <div class="metrics-grid">
       <div class="metric-card">
@@ -1033,7 +1511,7 @@ export function generatePrintableReport(
 
   <!-- 投资结论 -->
   <div id="conclusion">
-    <h2>📋 5. 投资结论</h2>
+    <h2>📋 8. 投资结论</h2>
     
     <div class="card avoid-break">
       <div class="card-title">💎 投资价值评估</div>
@@ -1071,7 +1549,7 @@ export function generatePrintableReport(
   
   <!-- AI漫画解读 -->
   <div id="comic">
-    <h2>🎨 6. AI漫画解读</h2>
+    <h2>🎨 9. AI漫画解读</h2>
     
     <div class="comic-section">
       <p class="analysis-text" style="text-align: center; margin-bottom: 15px;">
@@ -1287,6 +1765,25 @@ function getMatchColorClass(match?: string): string {
 function getRiskColorClass(level?: string): string {
   if (level === '低' || level === '安全') return 'positive';
   if (level === '中' || level === '适中') return 'neutral';
+  return 'negative';
+}
+
+// 估值相关颜色函数
+function getValuationColorClass(assessment?: string): string {
+  if (assessment === '低估') return 'positive';
+  if (assessment === '合理') return 'neutral';
+  return 'negative';
+}
+
+function getSentimentColorClass(sentiment?: string): string {
+  if (sentiment === '乐观') return 'positive';
+  if (sentiment === '中性') return 'neutral';
+  return 'negative';
+}
+
+function getActionColorClass(action?: string): string {
+  if (action === '强烈买入' || action === '买入') return 'positive';
+  if (action === '持有') return 'neutral';
   return 'negative';
 }
 
