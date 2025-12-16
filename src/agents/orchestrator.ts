@@ -8,7 +8,8 @@ import {
   ForecastData,
   ExpressData,
   FinaIndicatorData,
-  MainBizData
+  MainBizData,
+  DailyBasicData
 } from '../services/tushare';
 import { AGENT_PROMPTS, AGENT_NAMES, AGENT_PHASES } from './prompts';
 import type {
@@ -22,6 +23,7 @@ import type {
   BusinessInsightResult,
   BusinessModelResult,
   ForecastResult,
+  ValuationResult,
   FinalConclusionResult,
   AnalysisProgress,
 } from '../types';
@@ -50,6 +52,7 @@ export interface FinancialData {
   express?: ExpressData[];        // 业绩快报 - 用于业绩预测Agent
   finaIndicator?: FinaIndicatorData[]; // 财务指标 - 用于各Agent深度分析
   mainBiz?: MainBizData[];        // 主营业务构成 - 用于商业模式Agent和业务洞察Agent
+  dailyBasic?: DailyBasicData[];  // 每日指标 - 用于估值评估Agent（PE/PB/PS/市值等）
 }
 
 export class AnalysisOrchestrator {
@@ -76,6 +79,7 @@ export class AnalysisOrchestrator {
     this.totalAgents = 7; // 基础Agent数量
     if (options.includeBusinessModel) this.totalAgents++;
     if (options.includeForecast) this.totalAgents++;
+    this.totalAgents++; // Valuation（估值评估，始终执行）
     this.totalAgents++; // Final Conclusion
 
     // 1. 获取财务数据
@@ -118,9 +122,10 @@ export class AnalysisOrchestrator {
     this.markCompleted('RISK');
     this.markCompleted('BUSINESS_INSIGHT');
 
-    // 5. Phase 3: 可选执行
+    // 5. Phase 3: 可选执行 + 估值评估
     let businessModelResult: BusinessModelResult | undefined;
     let forecastResult: ForecastResult | undefined;
+    let valuationResult: ValuationResult | undefined;
 
     if (options.includeBusinessModel) {
       this.reportProgress('商业模式分析');
@@ -145,6 +150,15 @@ export class AnalysisOrchestrator {
       this.markCompleted('FORECAST');
     }
 
+    // 估值评估 - 始终执行（基于市场数据进行估值分析）
+    this.reportProgress('估值评估');
+    valuationResult = await this.runValuationAgent(
+      financialData,
+      profitabilityResult,
+      balanceSheetResult
+    );
+    this.markCompleted('VALUATION');
+
     // 6. Final Phase: 汇总结论
     this.reportProgress('生成结论');
     const finalConclusion = await this.runFinalConclusionAgent({
@@ -156,6 +170,7 @@ export class AnalysisOrchestrator {
       businessInsightResult,
       businessModelResult,
       forecastResult,
+      valuationResult,
     });
     this.markCompleted('FINAL_CONCLUSION');
 
@@ -185,6 +200,7 @@ export class AnalysisOrchestrator {
       businessInsightResult,
       businessModelResult,
       forecastResult,
+      valuationResult,
       finalConclusion,
     };
   }
@@ -193,8 +209,8 @@ export class AnalysisOrchestrator {
    * 获取财务数据（包含新增的高级接口数据）
    */
   private async fetchFinancialData(tsCode: string, period?: string): Promise<FinancialData> {
-    // 并行获取所有财务数据（基础三表 + 高级接口）
-    const [income, balance, cashFlow, forecast, express, finaIndicator, mainBiz] = await Promise.all([
+    // 并行获取所有财务数据（基础三表 + 高级接口 + 估值数据）
+    const [income, balance, cashFlow, forecast, express, finaIndicator, mainBiz, dailyBasic] = await Promise.all([
       // 基础三表
       this.tushare.getIncomeStatement(tsCode, period),
       this.tushare.getBalanceSheet(tsCode, period),
@@ -204,10 +220,13 @@ export class AnalysisOrchestrator {
       this.tushare.getExpress(tsCode),         // 业绩快报
       this.tushare.getFinaIndicator(tsCode, period), // 财务指标
       this.tushare.getMainBiz(tsCode, period), // 主营业务构成
+      // 估值数据（每日指标）
+      this.tushare.getDailyBasic(tsCode),      // PE/PB/PS/市值等估值指标
     ]);
 
     console.log(`[Orchestrator] 数据获取完成: 利润表${income.length}条, 资产负债表${balance.length}条, 现金流${cashFlow.length}条`);
     console.log(`[Orchestrator] 高级数据: 业绩预告${forecast.length}条, 业绩快报${express.length}条, 财务指标${finaIndicator.length}条, 主营业务${mainBiz.length}条`);
+    console.log(`[Orchestrator] 估值数据: 每日指标${dailyBasic.length}条`);
 
     return { 
       income, 
@@ -216,7 +235,8 @@ export class AnalysisOrchestrator {
       forecast,
       express,
       finaIndicator,
-      mainBiz
+      mainBiz,
+      dailyBasic
     };
   }
 
@@ -722,6 +742,86 @@ ${JSON.stringify(growthIndicators, null, 2)}
   }
 
   /**
+   * 运行估值评估Agent
+   */
+  private async runValuationAgent(
+    financialData: FinancialData,
+    profitabilityResult: ProfitabilityResult,
+    balanceSheetResult: BalanceSheetResult
+  ): Promise<ValuationResult> {
+    // 准备估值数据
+    const dailyBasic = financialData.dailyBasic || [];
+    const latestDaily = dailyBasic[0] || {};
+    const finaIndicator = financialData.finaIndicator || [];
+    const latestFina = finaIndicator[0] || {};
+
+    // 计算历史PE/PB/PS统计（如果有多日数据）
+    const peValues = dailyBasic.slice(0, 30).map(d => d.pe_ttm).filter(v => v && v > 0);
+    const pbValues = dailyBasic.slice(0, 30).map(d => d.pb).filter(v => v && v > 0);
+    const psValues = dailyBasic.slice(0, 30).map(d => d.ps_ttm).filter(v => v && v > 0);
+    
+    const avgPE = peValues.length > 0 ? (peValues.reduce((a, b) => a + b, 0) / peValues.length).toFixed(2) : '数据不足';
+    const avgPB = pbValues.length > 0 ? (pbValues.reduce((a, b) => a + b, 0) / pbValues.length).toFixed(2) : '数据不足';
+    const avgPS = psValues.length > 0 ? (psValues.reduce((a, b) => a + b, 0) / psValues.length).toFixed(2) : '数据不足';
+
+    const prompt = `
+请对该公司进行全面的估值评估：
+
+## 当前估值数据（最新交易日）
+- **交易日期**: ${latestDaily.trade_date || '未知'}
+- **收盘价**: ${latestDaily.close || '未知'}
+- **PE (TTM)**: ${latestDaily.pe_ttm || '未知'}
+- **PB**: ${latestDaily.pb || '未知'}
+- **PS (TTM)**: ${latestDaily.ps_ttm || '未知'}
+- **换手率**: ${latestDaily.turnover_rate || '未知'}%
+- **量比**: ${latestDaily.volume_ratio || '未知'}
+- **总市值**: ${latestDaily.total_mv ? (latestDaily.total_mv / 10000).toFixed(2) + '亿元' : '未知'}
+- **流通市值**: ${latestDaily.circ_mv ? (latestDaily.circ_mv / 10000).toFixed(2) + '亿元' : '未知'}
+- **股息率 (TTM)**: ${latestDaily.dv_ttm || '未知'}%
+
+## 近30日估值均值
+- **平均PE**: ${avgPE}
+- **平均PB**: ${avgPB}
+- **平均PS**: ${avgPS}
+
+## 财务指标数据
+- **ROE**: ${latestFina.roe || '未知'}%
+- **ROA**: ${latestFina.roa || '未知'}%
+- **EPS**: ${latestFina.eps || '未知'}元
+- **BPS (每股净资产)**: ${latestFina.bps || '未知'}元
+- **毛利率**: ${latestFina.grossprofit_margin || '未知'}%
+- **净利率**: ${latestFina.netprofit_margin || '未知'}%
+
+## 盈利能力分析结果（参考）
+${JSON.stringify(profitabilityResult?.summary || {}, null, 2)}
+
+## 资产负债分析结果（参考）
+${JSON.stringify(balanceSheetResult?.summary || {}, null, 2)}
+
+请输出JSON格式的估值评估结果，包含summary、relativeValuation、intrinsicValue、marketSentiment、investmentImplication、risks、catalysts字段。
+
+**分析重点**：
+1. **相对估值**：PE/PB/PS当前值与历史、行业的对比分析
+2. **内在价值**：基于盈利能力估算合理估值区间
+3. **市场情绪**：换手率和量比反映的市场关注度
+4. **买入建议**：当前价位是否具有吸引力
+`;
+
+    const result = await this.vectorEngine.analyzeFinancialReport(
+      AGENT_PROMPTS.VALUATION,
+      prompt
+    );
+
+    return {
+      agentName: AGENT_NAMES.VALUATION,
+      status: 'success',
+      executionTime: 0,
+      timestamp: new Date(),
+      ...this.parseJsonResult(result, 'VALUATION'),
+    } as ValuationResult;
+  }
+
+  /**
    * 运行最终结论Agent
    */
   private async runFinalConclusionAgent(allResults: {
@@ -733,13 +833,15 @@ ${JSON.stringify(growthIndicators, null, 2)}
     businessInsightResult: BusinessInsightResult;
     businessModelResult?: BusinessModelResult;
     forecastResult?: ForecastResult;
+    valuationResult?: ValuationResult;
   }): Promise<FinalConclusionResult> {
     const prompt = `
-请综合以下所有分析结果，给出最终投资结论：
+请综合以下所有分析结果（包括估值评估），给出最终投资结论：
 
 ${JSON.stringify(allResults, null, 2)}
 
 请输出JSON格式的最终结论，包含companyQuality、investmentValue、riskAssessment、recommendation、keyTakeaways字段。
+特别注意：在investmentValue中的valuationAssessment字段需结合估值评估结果给出准确判断。
 `;
 
     const result = await this.vectorEngine.analyzeFinancialReport(

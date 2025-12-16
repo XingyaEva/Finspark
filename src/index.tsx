@@ -921,6 +921,19 @@ app.get('/analysis', (c) => {
                     <div id="riskContent" class="text-gray-300 text-sm"></div>
                 </div>
 
+                <!-- 估值评估（独立模块，完整展示估值分析过程） -->
+                <div id="valuationCard" class="card rounded-xl p-6 mb-6 border-l-4 border-purple-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-calculator mr-2"></i>估值评估
+                        </h2>
+                        <div id="valuationBadge" class="px-4 py-1 rounded-full text-sm font-semibold">
+                            <!-- 估值结论 -->
+                        </div>
+                    </div>
+                    <div id="valuationContent" class="text-gray-300 text-sm"></div>
+                </div>
+
                 <!-- 关键要点已整合到投资建议摘要中 -->
 
                 <!-- 漫画展示区域 -->
@@ -1355,6 +1368,9 @@ app.get('/analysis', (c) => {
             
             // ========== 风险评估 ==========
             displayRiskAnalysis(report);
+            
+            // ========== 估值评估（独立模块） ==========
+            displayValuationAnalysis(report);
             
             // 关键要点 - 整合到投资摘要区域，更紧凑专业
             const keyTakeaways = conclusion.keyTakeaways || [];
@@ -2174,6 +2190,255 @@ app.get('/analysis', (c) => {
             }
             
             riskContent.innerHTML = riskHtml;
+        }
+        
+        // ========== 估值评估显示函数 ==========
+        function displayValuationAnalysis(report) {
+            const valuation = report.valuationResult || {};
+            const vSummary = valuation.summary || {};
+            const relativeVal = valuation.relativeValuation || {};
+            const intrinsicVal = valuation.intrinsicValue || {};
+            const marketSentiment = valuation.marketSentiment || {};
+            const investImpl = valuation.investmentImplication || {};
+            
+            // 估值评估颜色函数
+            const getValuationColor = (assessment) => {
+                if (!assessment) return 'text-gray-400';
+                if (assessment === '低估' || assessment.includes('低估')) return 'text-green-400';
+                if (assessment === '合理' || assessment.includes('合理')) return 'text-blue-400';
+                if (assessment === '高估' || assessment.includes('高估')) return 'text-yellow-400';
+                if (assessment === '严重高估' || assessment.includes('严重')) return 'text-red-400';
+                return 'text-gray-400';
+            };
+            
+            const getValuationBgColor = (assessment) => {
+                if (!assessment) return 'bg-gray-600';
+                if (assessment === '低估' || assessment.includes('低估')) return 'bg-green-600';
+                if (assessment === '合理' || assessment.includes('合理')) return 'bg-blue-600';
+                if (assessment === '高估' || assessment.includes('高估')) return 'bg-yellow-500';
+                if (assessment === '严重高估' || assessment.includes('严重')) return 'bg-red-500';
+                return 'bg-gray-600';
+            };
+            
+            const getAttractiveBadge = (isAttractive) => {
+                if (isAttractive === true) return '<span class="px-2 py-0.5 bg-green-600/20 text-green-400 text-xs rounded">具吸引力</span>';
+                if (isAttractive === false) return '<span class="px-2 py-0.5 bg-red-600/20 text-red-400 text-xs rounded">偏高</span>';
+                return '';
+            };
+            
+            // 估值结论徽章
+            const overallAssessment = vSummary.overallAssessment || '数据加载中';
+            const valuationBadge = document.getElementById('valuationBadge');
+            if (valuationBadge) {
+                valuationBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${getValuationBgColor(overallAssessment)} text-white\`;
+                valuationBadge.innerHTML = \`<i class="fas fa-chart-line mr-1"></i>\${overallAssessment}\`;
+            }
+            
+            // 估值评估内容
+            const valuationContent = document.getElementById('valuationContent');
+            let valuationHtml = '';
+            
+            if (vSummary.currentPE || vSummary.currentPB || vSummary.marketCap) {
+                valuationHtml = \`
+                    <!-- 核心估值指标网格 -->
+                    <div class="grid md:grid-cols-4 gap-3 mb-4">
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">PE (TTM)</div>
+                            <div class="text-lg font-semibold text-purple-400">\${vSummary.currentPE || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">PB</div>
+                            <div class="text-lg font-semibold text-blue-400">\${vSummary.currentPB || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">PS (TTM)</div>
+                            <div class="text-lg font-semibold text-cyan-400">\${vSummary.currentPS || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">总市值</div>
+                            <div class="text-lg font-semibold text-yellow-400">\${vSummary.marketCap || '--'}</div>
+                        </div>
+                    </div>
+                    
+                    <!-- 估值摘要 -->
+                    \${vSummary.oneSentence ? \`
+                    <div class="p-3 bg-gray-800/30 rounded-lg border-l-2 border-purple-500 mb-4">
+                        <p class="text-gray-300">\${vSummary.oneSentence}</p>
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 投资建议摘要 -->
+                    \${investImpl.suggestedAction ? \`
+                    <div class="grid md:grid-cols-3 gap-3 mb-4">
+                        <div class="bg-purple-900/20 p-3 rounded-lg border border-purple-700/30">
+                            <div class="text-xs text-gray-500 mb-1">操作建议</div>
+                            <div class="text-lg font-semibold \${getValuationColor(investImpl.suggestedAction)}">\${investImpl.suggestedAction}</div>
+                        </div>
+                        \${investImpl.upside ? \`
+                        <div class="bg-green-900/20 p-3 rounded-lg border border-green-700/30">
+                            <div class="text-xs text-gray-500 mb-1">潜在涨幅</div>
+                            <div class="text-lg font-semibold text-green-400">\${investImpl.upside}</div>
+                        </div>
+                        \` : ''}
+                        \${investImpl.timeHorizon ? \`
+                        <div class="bg-blue-900/20 p-3 rounded-lg border border-blue-700/30">
+                            <div class="text-xs text-gray-500 mb-1">建议持有期</div>
+                            <div class="text-lg font-semibold text-blue-400">\${investImpl.timeHorizon}</div>
+                        </div>
+                        \` : ''}
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 详细估值分析展开 -->
+                    <details class="group mt-4">
+                        <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-purple-600/20 to-purple-500/10 border border-purple-600/50 rounded-lg hover:from-purple-600/30 hover:to-purple-500/20 transition-all flex items-center justify-between">
+                            <span class="flex items-center text-purple-400 font-semibold">
+                                <i class="fas fa-calculator mr-2"></i>
+                                查看详细估值分析
+                            </span>
+                            <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-purple-500"></i>
+                        </summary>
+                        <div class="mt-4 space-y-4 border-t border-gray-700 pt-4">
+                            <!-- 相对估值分析 -->
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-purple-400 mb-3 flex items-center">
+                                    <i class="fas fa-balance-scale mr-2"></i>相对估值分析
+                                </h5>
+                                <div class="grid md:grid-cols-3 gap-4">
+                                    \${relativeVal.peAnalysis ? \`
+                                    <div class="bg-gray-900/50 p-3 rounded-lg">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <span class="text-sm text-gray-400">PE分析</span>
+                                            \${getAttractiveBadge(relativeVal.peAnalysis.isAttractive)}
+                                        </div>
+                                        <div class="text-xs text-gray-500 space-y-1">
+                                            <p>当前: <span class="text-purple-400">\${relativeVal.peAnalysis.current || '--'}</span></p>
+                                            <p>历史均值: \${relativeVal.peAnalysis.historicalAvg || '--'}</p>
+                                            <p>行业均值: \${relativeVal.peAnalysis.industryAvg || '--'}</p>
+                                        </div>
+                                        \${relativeVal.peAnalysis.assessment ? \`<p class="text-gray-400 text-xs mt-2">\${relativeVal.peAnalysis.assessment}</p>\` : ''}
+                                    </div>
+                                    \` : ''}
+                                    \${relativeVal.pbAnalysis ? \`
+                                    <div class="bg-gray-900/50 p-3 rounded-lg">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <span class="text-sm text-gray-400">PB分析</span>
+                                            \${getAttractiveBadge(relativeVal.pbAnalysis.isAttractive)}
+                                        </div>
+                                        <div class="text-xs text-gray-500 space-y-1">
+                                            <p>当前: <span class="text-blue-400">\${relativeVal.pbAnalysis.current || '--'}</span></p>
+                                            <p>历史均值: \${relativeVal.pbAnalysis.historicalAvg || '--'}</p>
+                                            <p>行业均值: \${relativeVal.pbAnalysis.industryAvg || '--'}</p>
+                                        </div>
+                                        \${relativeVal.pbAnalysis.assessment ? \`<p class="text-gray-400 text-xs mt-2">\${relativeVal.pbAnalysis.assessment}</p>\` : ''}
+                                    </div>
+                                    \` : ''}
+                                    \${relativeVal.psAnalysis ? \`
+                                    <div class="bg-gray-900/50 p-3 rounded-lg">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <span class="text-sm text-gray-400">PS分析</span>
+                                            \${getAttractiveBadge(relativeVal.psAnalysis.isAttractive)}
+                                        </div>
+                                        <div class="text-xs text-gray-500 space-y-1">
+                                            <p>当前: <span class="text-cyan-400">\${relativeVal.psAnalysis.current || '--'}</span></p>
+                                            <p>历史均值: \${relativeVal.psAnalysis.historicalAvg || '--'}</p>
+                                            <p>行业均值: \${relativeVal.psAnalysis.industryAvg || '--'}</p>
+                                        </div>
+                                        \${relativeVal.psAnalysis.assessment ? \`<p class="text-gray-400 text-xs mt-2">\${relativeVal.psAnalysis.assessment}</p>\` : ''}
+                                    </div>
+                                    \` : ''}
+                                </div>
+                            </div>
+                            
+                            <!-- 内在价值分析 -->
+                            \${intrinsicVal.dcfEstimate || intrinsicVal.assessment ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-green-400 mb-2 flex items-center">
+                                    <i class="fas fa-gem mr-2"></i>内在价值评估
+                                </h5>
+                                \${intrinsicVal.fairValueRange ? \`<p class="text-gray-300 text-sm mb-2"><span class="text-gray-500">合理价值区间:</span> \${intrinsicVal.fairValueRange}</p>\` : ''}
+                                \${intrinsicVal.marginOfSafety ? \`<p class="text-gray-300 text-sm mb-2"><span class="text-gray-500">安全边际:</span> \${intrinsicVal.marginOfSafety}</p>\` : ''}
+                                \${intrinsicVal.dcfEstimate ? \`<p class="text-gray-400 text-sm mb-2"><span class="text-gray-500">DCF估值:</span> \${intrinsicVal.dcfEstimate}</p>\` : ''}
+                                \${intrinsicVal.assessment ? \`<p class="text-gray-400 text-sm">\${intrinsicVal.assessment}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            
+                            <!-- 市场情绪分析 -->
+                            \${marketSentiment.sentiment || marketSentiment.analysis ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-yellow-400 mb-2 flex items-center">
+                                    <i class="fas fa-heartbeat mr-2"></i>市场情绪
+                                </h5>
+                                <div class="grid md:grid-cols-3 gap-3 mb-2">
+                                    <div class="text-center">
+                                        <div class="text-xs text-gray-500">换手率</div>
+                                        <div class="text-sm text-yellow-400">\${marketSentiment.turnoverRate || '--'}%</div>
+                                    </div>
+                                    <div class="text-center">
+                                        <div class="text-xs text-gray-500">量比</div>
+                                        <div class="text-sm text-yellow-400">\${marketSentiment.volumeRatio || '--'}</div>
+                                    </div>
+                                    <div class="text-center">
+                                        <div class="text-xs text-gray-500">情绪判断</div>
+                                        <div class="text-sm \${marketSentiment.sentiment === '乐观' ? 'text-green-400' : marketSentiment.sentiment === '悲观' ? 'text-red-400' : 'text-gray-400'}">\${marketSentiment.sentiment || '--'}</div>
+                                    </div>
+                                </div>
+                                \${marketSentiment.analysis ? \`<p class="text-gray-400 text-sm">\${marketSentiment.analysis}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            
+                            <!-- 买入建议 -->
+                            \${investImpl.entryPointAssessment ? \`
+                            <div class="bg-purple-900/20 p-4 rounded-lg border border-purple-800/30">
+                                <h5 class="font-semibold text-purple-400 mb-2 flex items-center">
+                                    <i class="fas fa-bullseye mr-2"></i>买入时机评估
+                                </h5>
+                                <p class="text-gray-300 text-sm">\${investImpl.entryPointAssessment}</p>
+                                \${investImpl.priceTarget ? \`<p class="text-gray-400 text-sm mt-2"><span class="text-gray-500">目标价:</span> \${investImpl.priceTarget}</p>\` : ''}
+                            </div>
+                            \` : ''}
+                            
+                            <!-- 估值催化剂与风险 -->
+                            <div class="grid md:grid-cols-2 gap-4">
+                                \${valuation.catalysts && valuation.catalysts.length > 0 ? \`
+                                <div class="bg-green-900/20 p-4 rounded-lg border border-green-800/30">
+                                    <h5 class="font-semibold text-green-400 mb-2 flex items-center">
+                                        <i class="fas fa-rocket mr-2"></i>估值修复催化剂
+                                    </h5>
+                                    <ul class="space-y-1">
+                                        \${valuation.catalysts.map(c => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-check text-green-500 mr-2 mt-1"></i>\${c}</li>\`).join('')}
+                                    </ul>
+                                </div>
+                                \` : ''}
+                                \${valuation.risks && valuation.risks.length > 0 ? \`
+                                <div class="bg-red-900/20 p-4 rounded-lg border border-red-800/30">
+                                    <h5 class="font-semibold text-red-400 mb-2 flex items-center">
+                                        <i class="fas fa-exclamation-triangle mr-2"></i>估值风险
+                                    </h5>
+                                    <ul class="space-y-1">
+                                        \${valuation.risks.map(r => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-circle text-red-500 mr-2 mt-1.5 text-xs"></i>\${r}</li>\`).join('')}
+                                    </ul>
+                                </div>
+                                \` : ''}
+                            </div>
+                        </div>
+                    </details>
+                \`;
+            } else {
+                valuationHtml = \`
+                    <div class="grid md:grid-cols-4 gap-3">
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">PE:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">PB:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">PS:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">市值:</span> <span class="text-gray-400">--</span></div>
+                    </div>
+                    <p class="text-gray-500 text-sm mt-4">估值数据加载中...</p>
+                \`;
+            }
+            
+            if (valuationContent) {
+                valuationContent.innerHTML = valuationHtml;
+            }
         }
         
         // 导出 PDF

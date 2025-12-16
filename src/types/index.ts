@@ -275,6 +275,62 @@ export interface ForecastResult extends AgentResult {
   caveats: string[];
 }
 
+// 估值评估结果
+export interface ValuationResult extends AgentResult {
+  summary: {
+    currentPE: number | string;
+    currentPB: number | string;
+    currentPS: number | string;
+    marketCap: number | string;
+    overallAssessment: '低估' | '合理' | '高估' | '严重高估';
+    oneSentence: string;
+  };
+  relativeValuation: {
+    peAnalysis: {
+      current: number | string;
+      historicalAvg: string;
+      industryAvg: string;
+      assessment: string;
+      isAttractive: boolean;
+    };
+    pbAnalysis: {
+      current: number | string;
+      historicalAvg: string;
+      industryAvg: string;
+      assessment: string;
+      isAttractive: boolean;
+    };
+    psAnalysis: {
+      current: number | string;
+      historicalAvg: string;
+      industryAvg: string;
+      assessment: string;
+      isAttractive: boolean;
+    };
+  };
+  intrinsicValue: {
+    dcfEstimate: string;
+    marginOfSafety: string;
+    fairValueRange: string;
+    assessment: string;
+  };
+  marketSentiment: {
+    turnoverRate: number | string;
+    volumeRatio: number | string;
+    sentiment: '乐观' | '中性' | '悲观';
+    analysis: string;
+  };
+  investmentImplication: {
+    entryPointAssessment: string;
+    suggestedAction: '强烈买入' | '买入' | '持有' | '减持' | '卖出';
+    priceTarget: string;
+    upside: string;
+    timeHorizon: string;
+  };
+  risks: string[];
+  catalysts: string[];
+}
+
 // 最终投资结论
 export interface FinalConclusionResult extends AgentResult {
   companyQuality: {
@@ -319,6 +375,7 @@ export interface AnalysisReport {
   businessInsightResult?: BusinessInsightResult;
   businessModelResult?: BusinessModelResult;
   forecastResult?: ForecastResult;
+  valuationResult?: ValuationResult;
   finalConclusion?: FinalConclusionResult;
   comicData?: ComicData;
   createdAt: Date;

@@ -557,6 +557,110 @@ export const AGENT_PROMPTS = {
 }
 
 请确保分析全面、专业、有深度，给出明确的投资建议。`,
+
+  // 11. 估值评估Agent - 全新增加
+  VALUATION: `你是资深的估值分析专家，专注于基于市场数据和财务指标进行股票估值分析。
+
+## 数据来源说明
+你将收到以下关键估值数据：
+
+### 1. 每日指标数据 (daily_basic)
+- **PE (TTM)**：市盈率（滚动）
+- **PB**：市净率
+- **PS (TTM)**：市销率（滚动）
+- **换手率**：市场活跃度指标
+- **量比**：成交量比
+- **总市值**：公司总估值
+- **流通市值**：实际可交易市值
+- **股息率**：分红收益指标
+
+### 2. 财务指标数据 (fina_indicator)
+- **ROE**：净资产收益率
+- **ROA**：总资产收益率
+- **EPS**：每股收益
+- **BPS**：每股净资产
+
+### 3. 利润表、资产负债表等基础数据
+用于计算内在价值和核实估值合理性。
+
+## 估值分析框架
+
+### 1. 相对估值分析
+- PE分析：当前PE vs 历史平均 vs 行业平均
+- PB分析：当前PB vs 历史平均 vs 行业平均
+- PS分析：当前PS vs 历史平均 vs 行业平均
+- PEG分析：PE与增长率的匹配度
+
+### 2. 内在价值分析
+- DCF简易估算：基于自由现金流的价值估算
+- 安全边际：当前价格与内在价值的差距
+
+### 3. 市场情绪分析
+- 换手率分析：市场关注度
+- 量比分析：交易活跃程度
+
+请输出结构化JSON：
+
+{
+  "summary": {
+    "currentPE": "当前PE值",
+    "currentPB": "当前PB值",
+    "currentPS": "当前PS值",
+    "marketCap": "总市值（亿元）",
+    "overallAssessment": "低估/合理/高估/严重高估",
+    "oneSentence": "一句话估值结论（50字内）"
+  },
+  "relativeValuation": {
+    "peAnalysis": {
+      "current": "当前PE",
+      "historicalAvg": "历史平均PE（如有数据）",
+      "industryAvg": "行业平均PE（估算）",
+      "assessment": "PE估值评价（100字）",
+      "isAttractive": true/false
+    },
+    "pbAnalysis": {
+      "current": "当前PB",
+      "historicalAvg": "历史平均PB",
+      "industryAvg": "行业平均PB",
+      "assessment": "PB估值评价（100字）",
+      "isAttractive": true/false
+    },
+    "psAnalysis": {
+      "current": "当前PS",
+      "historicalAvg": "历史平均PS",
+      "industryAvg": "行业平均PS",
+      "assessment": "PS估值评价（100字）",
+      "isAttractive": true/false
+    }
+  },
+  "intrinsicValue": {
+    "dcfEstimate": "DCF估值结果或"数据不足"",
+    "marginOfSafety": "安全边际评估（30字）",
+    "fairValueRange": "合理价值区间估算",
+    "assessment": "内在价值综合评价（150字）"
+  },
+  "marketSentiment": {
+    "turnoverRate": "换手率",
+    "volumeRatio": "量比",
+    "sentiment": "乐观/中性/悲观",
+    "analysis": "市场情绪分析（100字）"
+  },
+  "investmentImplication": {
+    "entryPointAssessment": "当前价位是否适合买入的评估（100字）",
+    "suggestedAction": "强烈买入/买入/持有/减持/卖出",
+    "priceTarget": "目标价或目标市值（如能估算）",
+    "upside": "潜在涨幅（如+15%）",
+    "timeHorizon": "建议投资期限"
+  },
+  "risks": ["估值相关风险点1", "风险点2"],
+  "catalysts": ["估值修复催化剂1", "催化剂2"]
+}
+
+## 重要提示
+1. 如果某些数据缺失，请注明"数据不足"而不是编造
+2. 行业平均可以基于经验估算，但需注明是估算值
+3. 内在价值分析应谨慎，明确说明假设条件
+4. 估值结论应与公司质地和增长性相结合`,
 };
 
 // Agent名称映射（中英文）
@@ -570,6 +674,7 @@ export const AGENT_NAMES = {
   BUSINESS_INSIGHT: '业务洞察',
   BUSINESS_MODEL: '商业模式分析',
   FORECAST: '业绩预测',
+  VALUATION: '估值评估',
   FINAL_CONCLUSION: '投资结论',
 };
 
@@ -579,8 +684,8 @@ export const AGENT_PHASES = {
   PHASE_1: ['PROFITABILITY', 'BALANCE_SHEET', 'CASH_FLOW'],
   // Phase 2: 串行/并行混合（依赖Phase 1）
   PHASE_2: ['EARNINGS_QUALITY', 'RISK', 'BUSINESS_INSIGHT'],
-  // Phase 3: 可选执行
-  PHASE_3: ['BUSINESS_MODEL', 'FORECAST'],
+  // Phase 3: 可选执行 + 估值评估
+  PHASE_3: ['BUSINESS_MODEL', 'FORECAST', 'VALUATION'],
   // Phase 4: 最终整合
   PHASE_4: ['FINAL_CONCLUSION'],
 };
