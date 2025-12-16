@@ -24,6 +24,11 @@ const CACHE_TTL = {
   FINANCIAL: 24 * 3600,            // 财务报表: 24小时
   COMPANY: 3 * 24 * 3600,          // 公司信息: 3天
   INDUSTRY: 7 * 24 * 3600,         // 行业分类: 7天
+  // 新增缓存TTL
+  FORECAST: 12 * 3600,             // 业绩预告: 12小时
+  EXPRESS: 12 * 3600,              // 业绩快报: 12小时
+  FINA_INDICATOR: 24 * 3600,       // 财务指标: 24小时
+  MAIN_BIZ: 24 * 3600,             // 主营业务构成: 24小时
 } as const;
 
 // 缓存Key生成器
@@ -36,6 +41,11 @@ const CacheKeys = {
   cashFlow: (tsCode: string, period: string) => `tushare:cashflow:${tsCode}:${period}`,
   company: (tsCode: string) => `tushare:company:${tsCode}`,
   industry: (tsCode: string) => `tushare:industry:${tsCode}`,
+  // 新增缓存键
+  forecast: (tsCode: string) => `tushare:forecast:${tsCode}`,
+  express: (tsCode: string) => `tushare:express:${tsCode}`,
+  finaIndicator: (tsCode: string, period: string) => `tushare:fina_indicator:${tsCode}:${period}`,
+  mainBiz: (tsCode: string, period: string) => `tushare:mainbiz:${tsCode}:${period}`,
 };
 
 // 令牌桶速率限制器
@@ -439,6 +449,121 @@ export class TushareService {
       'total_share', 'float_share', 'free_share', 'total_mv', 'circ_mv'
     ]);
   }
+
+  // ========== 新增4个高级接口（需要5000积分） ==========
+
+  /**
+   * 获取业绩预告数据
+   * 用于业绩预测Agent - 提供管理层对未来业绩的预期
+   */
+  async getForecast(tsCode: string): Promise<ForecastData[]> {
+    const cacheKey = CacheKeys.forecast(tsCode);
+    
+    try {
+      return await this.callApiWithCache(
+        cacheKey,
+        CACHE_TTL.FORECAST,
+        () => this.callApi<ForecastData>('forecast', {
+          ts_code: tsCode,
+        }, [
+          'ts_code', 'ann_date', 'end_date', 'type',
+          'p_change_min', 'p_change_max', 'net_profit_min', 'net_profit_max',
+          'last_parent_net', 'first_ann_date', 'summary', 'change_reason'
+        ])
+      );
+    } catch (error) {
+      console.warn(`[Tushare] 业绩预告API调用失败: ${error}`);
+      return [];
+    }
+  }
+
+  /**
+   * 获取业绩快报数据
+   * 用于业绩预测Agent - 提供正式报告前的业绩快照
+   */
+  async getExpress(tsCode: string): Promise<ExpressData[]> {
+    const cacheKey = CacheKeys.express(tsCode);
+    
+    try {
+      return await this.callApiWithCache(
+        cacheKey,
+        CACHE_TTL.EXPRESS,
+        () => this.callApi<ExpressData>('express', {
+          ts_code: tsCode,
+        }, [
+          'ts_code', 'ann_date', 'end_date', 'revenue', 'operate_profit',
+          'total_profit', 'n_income', 'total_assets', 'total_hldr_eqy_exc_min_int',
+          'diluted_eps', 'diluted_roe', 'yoy_net_profit', 'bps', 'perf_summary'
+        ])
+      );
+    } catch (error) {
+      console.warn(`[Tushare] 业绩快报API调用失败: ${error}`);
+      return [];
+    }
+  }
+
+  /**
+   * 获取财务指标数据
+   * 用于各Agent - 提供ROE/ROA/毛利率/资产周转率等核心指标
+   */
+  async getFinaIndicator(tsCode: string, period?: string): Promise<FinaIndicatorData[]> {
+    const cacheKey = CacheKeys.finaIndicator(tsCode, period || 'latest');
+    
+    try {
+      return await this.callApiWithCache(
+        cacheKey,
+        CACHE_TTL.FINA_INDICATOR,
+        () => this.callApi<FinaIndicatorData>('fina_indicator', {
+          ts_code: tsCode,
+          period,
+        }, [
+          'ts_code', 'ann_date', 'end_date',
+          // 每股指标
+          'eps', 'dt_eps', 'bps', 'ocfps',
+          // 盈利能力
+          'roe', 'roe_waa', 'roe_dt', 'roa', 'gross_margin', 'netprofit_margin',
+          // 偿债能力
+          'current_ratio', 'quick_ratio', 'cash_ratio', 'debt_to_assets', 'debt_to_eqt',
+          // 运营能力
+          'ar_turn', 'ca_turn', 'fa_turn', 'assets_turn',
+          // 成长能力
+          'op_yoy', 'ebt_yoy', 'netprofit_yoy', 'tr_yoy', 'or_yoy',
+          // 费用占比
+          'saleexp_to_gr', 'adminexp_of_gr', 'finaexp_of_gr',
+          // 现金流
+          'fcff', 'fcfe'
+        ])
+      );
+    } catch (error) {
+      console.warn(`[Tushare] 财务指标API调用失败: ${error}`);
+      return [];
+    }
+  }
+
+  /**
+   * 获取主营业务构成数据
+   * 用于商业模式Agent和业务洞察Agent - 分析收入来源和业务结构
+   */
+  async getMainBiz(tsCode: string, period?: string): Promise<MainBizData[]> {
+    const cacheKey = CacheKeys.mainBiz(tsCode, period || 'latest');
+    
+    try {
+      return await this.callApiWithCache(
+        cacheKey,
+        CACHE_TTL.MAIN_BIZ,
+        () => this.callApi<MainBizData>('fina_mainbz', {
+          ts_code: tsCode,
+          period,
+        }, [
+          'ts_code', 'end_date', 'bz_item', 'bz_code',
+          'bz_sales', 'bz_profit', 'bz_cost', 'curr_type'
+        ])
+      );
+    } catch (error) {
+      console.warn(`[Tushare] 主营业务构成API调用失败: ${error}`);
+      return [];
+    }
+  }
 }
 
 // 数据类型定义
@@ -556,6 +681,109 @@ export interface DailyBasicData {
   free_share: number;
   total_mv: number;
   circ_mv: number;
+}
+
+// ========== 新增接口数据类型 ==========
+
+/**
+ * 业绩预告数据 (forecast)
+ * 用于业绩预测Agent分析
+ */
+export interface ForecastData {
+  ts_code: string;        // 股票代码
+  ann_date: string;       // 公告日期
+  end_date: string;       // 报告期
+  type: string;           // 业绩预告类型（预增/预减/扭亏/首亏/续亏/续盈/略增/略减/预亏/其他）
+  p_change_min: number;   // 预计净利润变动幅度下限(%)
+  p_change_max: number;   // 预计净利润变动幅度上限(%)
+  net_profit_min: number; // 预计净利润下限（万元）
+  net_profit_max: number; // 预计净利润上限（万元）
+  last_parent_net: number; // 上年同期归母净利润（万元）
+  first_ann_date: string; // 首次公告日
+  summary: string;        // 业绩预告摘要
+  change_reason: string;  // 业绩变动原因
+}
+
+/**
+ * 业绩快报数据 (express)
+ * 用于业绩预测Agent分析
+ */
+export interface ExpressData {
+  ts_code: string;        // 股票代码
+  ann_date: string;       // 公告日期
+  end_date: string;       // 报告期
+  revenue: number;        // 营业收入(元)
+  operate_profit: number; // 营业利润(元)
+  total_profit: number;   // 利润总额(元)
+  n_income: number;       // 净利润(元)
+  total_assets: number;   // 总资产(元)
+  total_hldr_eqy_exc_min_int: number; // 股东权益合计(不含少数股东权益)(元)
+  diluted_eps: number;    // 稀释每股收益
+  diluted_roe: number;    // 摊薄净资产收益率(%)
+  yoy_net_profit: number; // 去年同期净利润(元)
+  bps: number;            // 每股净资产
+  perf_summary: string;   // 业绩简要说明
+}
+
+/**
+ * 财务指标数据 (fina_indicator)
+ * 用于各Agent深度财务分析
+ */
+export interface FinaIndicatorData {
+  ts_code: string;        // 股票代码
+  ann_date: string;       // 公告日期
+  end_date: string;       // 报告期
+  // 每股指标
+  eps: number;            // 基本每股收益
+  dt_eps: number;         // 稀释每股收益
+  bps: number;            // 每股净资产
+  ocfps: number;          // 每股经营活动产生的现金流量净额
+  // 盈利能力指标
+  roe: number;            // 净资产收益率(%)
+  roe_waa: number;        // 加权平均净资产收益率(%)
+  roe_dt: number;         // 净资产收益率(扣除非经常性损益)(%)
+  roa: number;            // 总资产报酬率(%)
+  gross_margin: number;   // 毛利率(%)
+  netprofit_margin: number; // 净利率(%)
+  // 偿债能力指标
+  current_ratio: number;  // 流动比率
+  quick_ratio: number;    // 速动比率
+  cash_ratio: number;     // 现金比率
+  debt_to_assets: number; // 资产负债率(%)
+  debt_to_eqt: number;    // 产权比率
+  // 运营能力指标
+  ar_turn: number;        // 应收账款周转率(次)
+  ca_turn: number;        // 流动资产周转率(次)
+  fa_turn: number;        // 固定资产周转率(次)
+  assets_turn: number;    // 总资产周转率(次)
+  // 成长能力指标
+  op_yoy: number;         // 营业利润同比增长率(%)
+  ebt_yoy: number;        // 利润总额同比增长率(%)
+  netprofit_yoy: number;  // 净利润同比增长率(%)
+  tr_yoy: number;         // 营业总收入同比增长率(%)
+  or_yoy: number;         // 营业收入同比增长率(%)
+  // 费用占比
+  saleexp_to_gr: number;  // 销售费用/营业总收入(%)
+  adminexp_of_gr: number; // 管理费用/营业总收入(%)
+  finaexp_of_gr: number;  // 财务费用/营业总收入(%)
+  // 现金流指标
+  fcff: number;           // 企业自由现金流量(元)
+  fcfe: number;           // 股权自由现金流量(元)
+}
+
+/**
+ * 主营业务构成数据 (fina_mainbz)
+ * 用于商业模式Agent和业务洞察Agent分析
+ */
+export interface MainBizData {
+  ts_code: string;        // 股票代码
+  end_date: string;       // 报告期
+  bz_item: string;        // 主营业务项目
+  bz_code: string;        // 项目代码
+  bz_sales: number;       // 主营业务收入(元)
+  bz_profit: number;      // 主营业务利润(元)
+  bz_cost: number;        // 主营业务成本(元)
+  curr_type: string;      // 货币代码
 }
 
 // 创建服务实例的工厂函数
