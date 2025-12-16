@@ -832,6 +832,24 @@ app.get('/analysis', (c) => {
                     </div>
                 </div>
 
+                <!-- 业务洞察（放在商业模式之后、财报数据之前） -->
+                <div id="businessInsightCard" class="card rounded-xl p-6 mb-6 border-l-4 border-cyan-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-lightbulb mr-2"></i>业务洞察
+                        </h2>
+                        <div id="businessTrendBadge" class="px-4 py-1 rounded-full text-sm font-semibold">
+                            <!-- 业务趋势 -->
+                        </div>
+                    </div>
+                    <div id="businessInsightContent" class="text-gray-300 text-sm">
+                        <div class="text-center py-8 text-gray-500">
+                            <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+                            <div>业务洞察数据加载中...</div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- 财报数据分析（原盈利能力分析，全宽展示） -->
                 <div id="profitabilityCard" class="card rounded-xl p-6 mb-6 border-l-4 border-blue-500 bg-gradient-to-br from-gray-900 to-gray-800">
                     <div class="flex items-center justify-between mb-4">
@@ -919,6 +937,24 @@ app.get('/analysis', (c) => {
                         </div>
                     </div>
                     <div id="riskContent" class="text-gray-300 text-sm"></div>
+                </div>
+
+                <!-- 业绩预测（放在风险评估之后、估值评估之前） -->
+                <div id="forecastCard" class="card rounded-xl p-6 mb-6 border-l-4 border-emerald-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-chart-line mr-2"></i>业绩预测
+                        </h2>
+                        <div id="forecastConfidenceBadge" class="px-4 py-1 rounded-full text-sm font-semibold">
+                            <!-- 预测置信度 -->
+                        </div>
+                    </div>
+                    <div id="forecastContent" class="text-gray-300 text-sm">
+                        <div class="text-center py-8 text-gray-500">
+                            <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+                            <div>业绩预测数据加载中...</div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- 估值评估（独立模块，完整展示估值分析过程） -->
@@ -1363,11 +1399,17 @@ app.get('/analysis', (c) => {
             // ========== 商业模式与护城河分析 ==========
             displayBusinessModelAnalysis(report);
             
+            // ========== 业务洞察（商业模式之后、财报数据之前） ==========
+            displayBusinessInsight(report);
+            
             // ========== 财报数据分析 ==========
             displayFinancialAnalysis(report);
             
             // ========== 风险评估 ==========
             displayRiskAnalysis(report);
+            
+            // ========== 业绩预测（风险评估之后、估值评估之前） ==========
+            displayForecast(report);
             
             // ========== 估值评估（独立模块） ==========
             displayValuationAnalysis(report);
@@ -2438,6 +2480,333 @@ app.get('/analysis', (c) => {
             
             if (valuationContent) {
                 valuationContent.innerHTML = valuationHtml;
+            }
+        }
+        
+        // ========== 业务洞察显示函数 ==========
+        function displayBusinessInsight(report) {
+            const insight = report.businessInsightResult || {};
+            const summary = insight.summary || {};
+            const structure = insight.businessStructureAnalysis || {};
+            const revenueBreakdown = structure.revenueBreakdown || {};
+            
+            // 尝试解析 rawResult（如果summary为空）
+            let parsedData = summary;
+            if (!summary.oneSentence && insight.rawResult) {
+                try {
+                    let raw = insight.rawResult;
+                    if (raw.startsWith('\`\`\`json')) raw = raw.slice(7);
+                    if (raw.endsWith('\`\`\`')) raw = raw.slice(0, -3);
+                    const parsed = JSON.parse(raw);
+                    parsedData = parsed.summary || parsed;
+                } catch (e) {
+                    console.log('Parse businessInsight rawResult failed:', e);
+                }
+            }
+            
+            // 业务趋势颜色
+            const getTrendColor = (trend) => {
+                if (!trend) return 'bg-gray-600';
+                if (trend.includes('增长') && !trend.includes('放缓')) return 'bg-green-600';
+                if (trend.includes('放缓') || trend.includes('下降')) return 'bg-yellow-500';
+                if (trend.includes('领先') || trend.includes('强')) return 'bg-blue-600';
+                return 'bg-cyan-600';
+            };
+            
+            // 业务趋势徽章
+            const businessTrend = parsedData.businessTrend || parsedData.industryPosition || '数据加载中';
+            const trendBadge = document.getElementById('businessTrendBadge');
+            if (trendBadge) {
+                trendBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${getTrendColor(businessTrend)} text-white\`;
+                trendBadge.innerHTML = \`<i class="fas fa-chart-bar mr-1"></i>\${businessTrend}\`;
+            }
+            
+            const insightContent = document.getElementById('businessInsightContent');
+            let insightHtml = '';
+            
+            if (parsedData.oneSentence || parsedData.coreBusinessContribution || parsedData.growthDriver) {
+                insightHtml = \`
+                    <!-- 核心业务指标 -->
+                    <div class="grid md:grid-cols-4 gap-3 mb-4">
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">行业地位</div>
+                            <div class="text-lg font-semibold text-cyan-400">\${parsedData.industryPosition || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">竞争优势</div>
+                            <div class="text-lg font-semibold text-green-400">\${parsedData.competitiveAdvantage || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">增长驱动</div>
+                            <div class="text-sm font-semibold text-yellow-400">\${parsedData.growthDriver || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">核心业务贡献</div>
+                            <div class="text-sm font-semibold text-purple-400">\${parsedData.coreBusinessContribution || '--'}</div>
+                        </div>
+                    </div>
+                    
+                    <!-- 核心洞察 -->
+                    \${parsedData.oneSentence ? \`
+                    <div class="p-3 bg-gray-800/30 rounded-lg border-l-2 border-cyan-500 mb-4">
+                        <p class="text-gray-300">\${parsedData.oneSentence}</p>
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 业务结构详情展开 -->
+                    <details class="group mt-4">
+                        <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-cyan-600/20 to-cyan-500/10 border border-cyan-600/50 rounded-lg hover:from-cyan-600/30 hover:to-cyan-500/20 transition-all flex items-center justify-between">
+                            <span class="flex items-center text-cyan-400 font-semibold">
+                                <i class="fas fa-sitemap mr-2"></i>
+                                查看业务结构详情
+                            </span>
+                            <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-cyan-500"></i>
+                        </summary>
+                        <div class="mt-4 space-y-4 border-t border-gray-700 pt-4">
+                            \${revenueBreakdown.byProduct ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-cyan-400 mb-2 flex items-center">
+                                    <i class="fas fa-boxes mr-2"></i>产品结构
+                                </h5>
+                                <p class="text-gray-300 text-sm">\${revenueBreakdown.byProduct}</p>
+                            </div>
+                            \` : ''}
+                            \${revenueBreakdown.byChannel ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-blue-400 mb-2 flex items-center">
+                                    <i class="fas fa-store mr-2"></i>渠道结构
+                                </h5>
+                                <p class="text-gray-300 text-sm">\${revenueBreakdown.byChannel}</p>
+                            </div>
+                            \` : ''}
+                            \${revenueBreakdown.byRegion ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-green-400 mb-2 flex items-center">
+                                    <i class="fas fa-globe mr-2"></i>地区分布
+                                </h5>
+                                <p class="text-gray-300 text-sm">\${revenueBreakdown.byRegion}</p>
+                            </div>
+                            \` : ''}
+                            \${insight.keyFindings && insight.keyFindings.length > 0 ? \`
+                            <div class="bg-cyan-900/20 p-4 rounded-lg border border-cyan-800/30">
+                                <h5 class="font-semibold text-cyan-400 mb-2 flex items-center">
+                                    <i class="fas fa-lightbulb mr-2"></i>关键发现
+                                </h5>
+                                <ul class="space-y-2">
+                                    \${insight.keyFindings.map(f => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-check text-cyan-500 mr-2 mt-1"></i>\${f}</li>\`).join('')}
+                                </ul>
+                            </div>
+                            \` : ''}
+                        </div>
+                    </details>
+                \`;
+            } else {
+                insightHtml = \`
+                    <div class="grid md:grid-cols-3 gap-3">
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">行业地位:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">竞争优势:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">增长驱动:</span> <span class="text-gray-400">--</span></div>
+                    </div>
+                    <p class="text-gray-500 text-sm mt-4">业务洞察数据加载中...</p>
+                \`;
+            }
+            
+            if (insightContent) {
+                insightContent.innerHTML = insightHtml;
+            }
+        }
+        
+        // ========== 业绩预测显示函数 ==========
+        function displayForecast(report) {
+            const forecast = report.forecastResult || {};
+            const summary = forecast.summary || {};
+            const guidance = forecast.managementGuidance || {};
+            const detailed = forecast.detailedForecast || {};
+            const shortTerm = detailed.shortTerm || {};
+            const scenario = detailed.scenarioAnalysis || {};
+            const catalysts = forecast.catalysts || {};
+            
+            // 置信度颜色
+            const getConfidenceColor = (confidence) => {
+                if (!confidence) return 'bg-gray-600';
+                if (confidence === '高' || confidence.includes('高')) return 'bg-green-600';
+                if (confidence === '中' || confidence.includes('中')) return 'bg-yellow-500';
+                return 'bg-red-500';
+            };
+            
+            // 预测置信度徽章
+            const confidence = summary.confidence || forecast.confidence || '数据加载中';
+            const confidenceBadge = document.getElementById('forecastConfidenceBadge');
+            if (confidenceBadge) {
+                confidenceBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${getConfidenceColor(confidence)} text-white\`;
+                confidenceBadge.innerHTML = \`<i class="fas fa-bullseye mr-1"></i>置信度: \${confidence}\`;
+            }
+            
+            const forecastContent = document.getElementById('forecastContent');
+            let forecastHtml = '';
+            
+            if (summary.oneSentence || summary.revenueOutlook || summary.growthRate) {
+                forecastHtml = \`
+                    <!-- 预测核心指标 -->
+                    <div class="grid md:grid-cols-4 gap-3 mb-4">
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">营收展望</div>
+                            <div class="text-lg font-semibold text-emerald-400">\${summary.revenueOutlook || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">利润展望</div>
+                            <div class="text-lg font-semibold text-green-400">\${summary.profitOutlook || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">预期增速</div>
+                            <div class="text-lg font-semibold text-yellow-400">\${summary.growthRate || '--'}</div>
+                        </div>
+                        <div class="bg-gray-800/40 p-3 rounded-lg border border-gray-700">
+                            <div class="text-xs text-gray-500 mb-1">预测基础</div>
+                            <div class="text-xs font-semibold text-blue-400">\${summary.forecastBasis || '--'}</div>
+                        </div>
+                    </div>
+                    
+                    <!-- 核心预测结论 -->
+                    \${summary.oneSentence ? \`
+                    <div class="p-3 bg-gray-800/30 rounded-lg border-l-2 border-emerald-500 mb-4">
+                        <p class="text-gray-300">\${summary.oneSentence}</p>
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 管理层指引 -->
+                    \${guidance.hasGuidance ? \`
+                    <div class="grid md:grid-cols-3 gap-3 mb-4">
+                        <div class="bg-emerald-900/20 p-3 rounded-lg border border-emerald-700/30">
+                            <div class="text-xs text-gray-500 mb-1">业绩预告类型</div>
+                            <div class="text-lg font-semibold text-emerald-400">\${guidance.guidanceType || '--'}</div>
+                        </div>
+                        <div class="bg-green-900/20 p-3 rounded-lg border border-green-700/30">
+                            <div class="text-xs text-gray-500 mb-1">预期变动</div>
+                            <div class="text-lg font-semibold text-green-400">\${guidance.expectedChange || '--'}</div>
+                        </div>
+                        <div class="bg-blue-900/20 p-3 rounded-lg border border-blue-700/30">
+                            <div class="text-xs text-gray-500 mb-1">可靠性</div>
+                            <div class="text-lg font-semibold text-blue-400">\${guidance.guidanceReliability || '--'}</div>
+                        </div>
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 情景分析摘要 -->
+                    \${scenario.bullCase || scenario.baseCase || scenario.bearCase ? \`
+                    <div class="grid md:grid-cols-3 gap-3 mb-4">
+                        \${scenario.bullCase ? \`
+                        <div class="bg-green-900/20 p-3 rounded-lg border border-green-700/30">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-green-400 font-semibold text-sm"><i class="fas fa-arrow-up mr-1"></i>乐观情景</span>
+                                <span class="text-xs text-gray-500">\${scenario.bullCase.probability || ''}</span>
+                            </div>
+                            <div class="text-lg font-bold text-green-300">\${scenario.bullCase.growth || '--'}</div>
+                        </div>
+                        \` : ''}
+                        \${scenario.baseCase ? \`
+                        <div class="bg-yellow-900/20 p-3 rounded-lg border border-yellow-700/30">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-yellow-400 font-semibold text-sm"><i class="fas fa-minus mr-1"></i>基准情景</span>
+                                <span class="text-xs text-gray-500">\${scenario.baseCase.probability || ''}</span>
+                            </div>
+                            <div class="text-lg font-bold text-yellow-300">\${scenario.baseCase.growth || '--'}</div>
+                        </div>
+                        \` : ''}
+                        \${scenario.bearCase ? \`
+                        <div class="bg-red-900/20 p-3 rounded-lg border border-red-700/30">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-red-400 font-semibold text-sm"><i class="fas fa-arrow-down mr-1"></i>悲观情景</span>
+                                <span class="text-xs text-gray-500">\${scenario.bearCase.probability || ''}</span>
+                            </div>
+                            <div class="text-lg font-bold text-red-300">\${scenario.bearCase.growth || '--'}</div>
+                        </div>
+                        \` : ''}
+                    </div>
+                    \` : ''}
+                    
+                    <!-- 详细预测展开 -->
+                    <details class="group mt-4">
+                        <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-emerald-600/20 to-emerald-500/10 border border-emerald-600/50 rounded-lg hover:from-emerald-600/30 hover:to-emerald-500/20 transition-all flex items-center justify-between">
+                            <span class="flex items-center text-emerald-400 font-semibold">
+                                <i class="fas fa-chart-line mr-2"></i>
+                                查看详细预测分析
+                            </span>
+                            <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-emerald-500"></i>
+                        </summary>
+                        <div class="mt-4 space-y-4 border-t border-gray-700 pt-4">
+                            <!-- 短期预测 -->
+                            \${shortTerm.revenueGrowth || shortTerm.profitGrowth ? \`
+                            <div class="bg-gray-800/30 p-4 rounded-lg">
+                                <h5 class="font-semibold text-emerald-400 mb-2 flex items-center">
+                                    <i class="fas fa-calendar-alt mr-2"></i>短期预测 (\${shortTerm.period || '未来1年'})
+                                </h5>
+                                \${shortTerm.revenueGrowth ? \`<p class="text-gray-300 text-sm mb-2"><strong>营收增长:</strong> \${shortTerm.revenueGrowth}</p>\` : ''}
+                                \${shortTerm.profitGrowth ? \`<p class="text-gray-300 text-sm mb-2"><strong>利润增长:</strong> \${shortTerm.profitGrowth}</p>\` : ''}
+                                \${shortTerm.keyAssumptions && shortTerm.keyAssumptions.length > 0 ? \`
+                                <div class="mt-3">
+                                    <p class="text-xs text-gray-500 mb-1">关键假设:</p>
+                                    <ul class="text-xs text-gray-400 space-y-1">
+                                        \${shortTerm.keyAssumptions.map(a => \`<li>• \${a}</li>\`).join('')}
+                                    </ul>
+                                </div>
+                                \` : ''}
+                            </div>
+                            \` : ''}
+                            
+                            <!-- 催化剂 -->
+                            \${(catalysts.positive && catalysts.positive.length > 0) || (catalysts.negative && catalysts.negative.length > 0) ? \`
+                            <div class="grid md:grid-cols-2 gap-4">
+                                \${catalysts.positive && catalysts.positive.length > 0 ? \`
+                                <div class="bg-green-900/20 p-4 rounded-lg border border-green-800/30">
+                                    <h5 class="font-semibold text-green-400 mb-2 flex items-center">
+                                        <i class="fas fa-arrow-up mr-2"></i>正向催化剂
+                                    </h5>
+                                    <ul class="space-y-2">
+                                        \${catalysts.positive.map(c => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-plus text-green-500 mr-2 mt-1"></i>\${c}</li>\`).join('')}
+                                    </ul>
+                                </div>
+                                \` : ''}
+                                \${catalysts.negative && catalysts.negative.length > 0 ? \`
+                                <div class="bg-red-900/20 p-4 rounded-lg border border-red-800/30">
+                                    <h5 class="font-semibold text-red-400 mb-2 flex items-center">
+                                        <i class="fas fa-arrow-down mr-2"></i>负向催化剂
+                                    </h5>
+                                    <ul class="space-y-2">
+                                        \${catalysts.negative.map(c => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-minus text-red-500 mr-2 mt-1"></i>\${c}</li>\`).join('')}
+                                    </ul>
+                                </div>
+                                \` : ''}
+                            </div>
+                            \` : ''}
+                            
+                            <!-- 预测风险 -->
+                            \${forecast.forecastRisks && forecast.forecastRisks.length > 0 ? \`
+                            <div class="bg-yellow-900/20 p-4 rounded-lg border border-yellow-800/30">
+                                <h5 class="font-semibold text-yellow-400 mb-2 flex items-center">
+                                    <i class="fas fa-exclamation-triangle mr-2"></i>预测风险
+                                </h5>
+                                <ul class="space-y-2">
+                                    \${forecast.forecastRisks.map(r => \`<li class="text-gray-300 text-sm flex items-start"><i class="fas fa-circle text-yellow-500 mr-2 mt-1.5 text-xs"></i>\${r}</li>\`).join('')}
+                                </ul>
+                            </div>
+                            \` : ''}
+                        </div>
+                    </details>
+                \`;
+            } else {
+                forecastHtml = \`
+                    <div class="grid md:grid-cols-3 gap-3">
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">营收展望:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">利润展望:</span> <span class="text-gray-400">--</span></div>
+                        <div class="bg-gray-800/30 p-3 rounded-lg"><span class="text-gray-500">预期增速:</span> <span class="text-gray-400">--</span></div>
+                    </div>
+                    <p class="text-gray-500 text-sm mt-4">业绩预测数据加载中...</p>
+                \`;
+            }
+            
+            if (forecastContent) {
+                forecastContent.innerHTML = forecastHtml;
             }
         }
         
