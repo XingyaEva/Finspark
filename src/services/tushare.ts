@@ -4,6 +4,7 @@
 export interface TushareConfig {
   token: string;
   cache?: KVNamespace;
+  useProxy?: boolean;  // 是否使用中转站（5000积分）
 }
 
 export interface TushareResponse<T> {
@@ -70,14 +71,32 @@ class TokenBucket {
   }
 }
 
+// Tushare API 地址配置
+const TUSHARE_OFFICIAL_URL = 'http://api.tushare.pro';
+const TUSHARE_PROXY_URL = 'https://tspro.matetrip.cn/dataapi';  // 中转站地址（5000积分）
+const TUSHARE_PROXY_TOKEN = '788627836620509184';  // 中转站Token
+
 export class TushareService {
-  private baseUrl = 'http://api.tushare.pro';
+  private baseUrl: string;
   private token: string;
   private cache?: KVNamespace;
   private rateLimiter: TokenBucket;
+  private useProxy: boolean;
 
   constructor(config: TushareConfig) {
-    this.token = config.token;
+    // 默认使用中转站（5000积分，支持财务报表等高级接口）
+    this.useProxy = config.useProxy !== false;
+    
+    if (this.useProxy) {
+      this.baseUrl = TUSHARE_PROXY_URL;
+      this.token = TUSHARE_PROXY_TOKEN;
+      console.log('[Tushare] 使用中转站API（5000积分）');
+    } else {
+      this.baseUrl = TUSHARE_OFFICIAL_URL;
+      this.token = config.token;
+      console.log('[Tushare] 使用官方API');
+    }
+    
     this.cache = config.cache;
     this.rateLimiter = new TokenBucket(50, 0.8);
   }
