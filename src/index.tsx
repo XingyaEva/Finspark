@@ -1199,10 +1199,36 @@ app.get('/analysis', (c) => {
             document.getElementById('analysisResults').classList.remove('hidden');
             
             const conclusion = report.finalConclusion || {};
-            // 兼容新旧数据格式
-            const getScore = () => conclusion.summary?.score || conclusion.companyQuality?.score || 0;
-            const getRecommendation = () => conclusion.summary?.recommendation || conclusion.recommendation?.action || conclusion.recommendation || '';
-            const getSuitableInvestor = () => conclusion.summary?.suitableInvestorType || conclusion.recommendation?.targetInvestor || '';
+            // 兼容新旧数据格式 - 增强版，遍历所有可能的数据路径
+            const getScore = () => {
+                return conclusion.summary?.score 
+                    || conclusion.companyQuality?.score 
+                    || conclusion.score
+                    || 0;
+            };
+            
+            const getRecommendation = () => {
+                // 遍历所有可能的推荐字段
+                return conclusion.summary?.recommendation 
+                    || conclusion.recommendation?.action 
+                    || conclusion.recommendation
+                    || conclusion.summary?.oneSentence  // 如果没有明确推荐，使用一句话结论
+                    || '';
+            };
+            
+            const getSuitableInvestor = () => {
+                return conclusion.summary?.suitableInvestorType 
+                    || conclusion.recommendation?.suitableFor
+                    || conclusion.recommendation?.targetInvestor 
+                    || '';
+            };
+            
+            const getValuation = () => {
+                return conclusion.investmentValue?.valuationAssessment
+                    || conclusion.valuation
+                    || conclusion.summary?.targetPriceRange
+                    || '';
+            };
             
             // 投资建议摘要 - 增强版，从多个Agent提取数据填充缺失值
             const summaryContent = document.getElementById('summaryContent');
@@ -1210,47 +1236,96 @@ app.get('/analysis', (c) => {
             // 智能提取投资建议（从多个来源）
             const getSmartRecommendation = () => {
                 const rec = getRecommendation();
-                if (rec && rec !== '--') return rec;
+                if (rec && rec !== '--' && rec !== '') return rec;
+                
                 // 从风险评估推断
-                const riskLevel = report.riskResult?.summary?.overallRisk;
-                if (riskLevel === '低') return '建议买入';
-                if (riskLevel === '中低' || riskLevel === '较低') return '建议持有';
-                if (riskLevel === '中') return '观望';
-                if (riskLevel === '中高' || riskLevel === '较高') return '谨慎';
-                if (riskLevel === '高') return '建议回避';
+                const riskLevel = report.riskResult?.summary?.overallRisk || report.riskResult?.detailedAnalysis?.debtRisk?.level;
+                const riskLevelLower = (riskLevel || '').toLowerCase();
+                if (riskLevelLower.includes('安全') || riskLevelLower === '低') return '强烈推荐';
+                if (riskLevelLower.includes('适中') || riskLevelLower === '中低' || riskLevelLower === '较低') return '买入';
+                if (riskLevelLower === '中') return '持有';
+                if (riskLevelLower.includes('高风险') || riskLevelLower === '中高' || riskLevelLower === '较高') return '谨慎';
+                if (riskLevelLower === '高' || riskLevelLower.includes('危险')) return '回避';
+                
                 // 从评分推断
                 const score = getScore();
                 if (score >= 85) return '强烈推荐';
-                if (score >= 70) return '建议买入';
-                if (score >= 55) return '建议持有';
-                if (score >= 40) return '观望';
-                return '谨慎';
+                if (score >= 75) return '买入';
+                if (score >= 60) return '持有';
+                if (score >= 45) return '观望';
+                if (score > 0) return '谨慎';
+                
+                // 从盈利质量推断
+                const earningsGrade = report.earningsQualityResult?.summary?.earningsGrade;
+                if (earningsGrade === 'A') return '强烈推荐';
+                if (earningsGrade === 'B') return '买入';
+                if (earningsGrade === 'C') return '持有';
+                
+                return '待分析';
             };
             
             // 智能提取适合投资者（从多个来源）
             const getSmartInvestor = () => {
                 const investor = getSuitableInvestor();
-                if (investor && investor !== '--') return investor;
-                // 从风险和评分推断
+                if (investor && investor !== '--' && investor !== '') return investor;
+                
+                // 从综合数据推断
                 const score = getScore();
-                const riskLevel = report.riskResult?.summary?.overallRisk;
-                if (score >= 80 && (riskLevel === '低' || riskLevel === '中低')) return '稳健型投资者';
-                if (score >= 70) return '价值投资者';
-                if (score >= 55) return '平衡型投资者';
-                return '风险偏好型';
+                const riskLevel = report.riskResult?.summary?.overallRisk || '';
+                const riskLevelLower = riskLevel.toLowerCase();
+                const cashQuality = report.cashFlowResult?.summary?.cashQuality;
+                const sustainability = report.profitabilityResult?.summary?.sustainability;
+                
+                // 高分+低风险+高质量现金流 = 稳健型
+                if (score >= 80 && (riskLevelLower.includes('安全') || riskLevelLower.includes('低'))) {
+                    return '稳健型';
+                }
+                // 高分+中等风险 = 价值型
+                if (score >= 70 || sustainability === '高') {
+                    return '价值型';
+                }
+                // 中等分数 = 平衡型
+                if (score >= 55) {
+                    return '平衡型';
+                }
+                // 高风险 = 激进型
+                if (riskLevelLower.includes('高')) {
+                    return '激进型';
+                }
+                
+                return '价值型';
             };
             
-            // 智能提取估值评估（从多个来源）
+            // 智能提取估值评估（从多个来源，结合PE/PB数据）
             const getSmartValuation = () => {
-                const valuation = conclusion.investmentValue?.valuationAssessment || conclusion.valuation;
-                if (valuation && valuation !== '--') return valuation;
-                // 从盈利能力和风险推断
+                const valuation = getValuation();
+                if (valuation && valuation !== '--' && valuation !== '') return valuation;
+                
+                // 从投资价值分析推断
+                const investmentValue = conclusion.investmentValue;
+                if (investmentValue?.valuationAssessment) return investmentValue.valuationAssessment;
+                if (investmentValue?.hasLongTermValue === true) return '具有长期价值';
+                if (investmentValue?.hasLongTermValue === false) return '价值有限';
+                
+                // 从盈利能力和财务健康推断
                 const profitability = report.profitabilityResult?.summary;
                 const balance = report.balanceSheetResult?.summary;
-                if (profitability?.sustainability === '高' && balance?.financialHealth === '优秀') return '价值低估';
-                if (profitability?.sustainability === '高') return '估值合理';
-                if (profitability?.sustainability === '中') return '估值适中';
-                return '需关注估值';
+                const financialHealth = balance?.financialHealth || '';
+                const sustainability = profitability?.sustainability || '';
+                
+                if (financialHealth === '优秀' && sustainability === '高') return '低估';
+                if (financialHealth === '优秀' || sustainability === '高') return '合理偏低';
+                if (financialHealth === '良好' && sustainability === '中') return '合理';
+                if (financialHealth === '一般' || sustainability === '低') return '偏高';
+                
+                // 从评分推断
+                const score = getScore();
+                if (score >= 85) return '低估';
+                if (score >= 70) return '合理';
+                if (score >= 55) return '适中';
+                if (score > 0) return '偏高';
+                
+                return '待评估';
             };
             
             summaryContent.innerHTML = \`
@@ -2397,24 +2472,44 @@ app.get('/analysis', (c) => {
         }
         
         function getActionColor(action) {
-            if (action === 'strong_buy' || action === 'buy') return 'text-green-500';
-            if (action === 'hold') return 'text-yellow-500';
-            return 'text-red-500';
+            const actionLower = (action || '').toLowerCase();
+            // 支持中英文
+            if (actionLower.includes('强烈推荐') || actionLower.includes('强烈买入') || actionLower === 'strong_buy') return 'text-green-400';
+            if (actionLower.includes('买入') || actionLower.includes('推荐') || actionLower === 'buy') return 'text-green-500';
+            if (actionLower.includes('持有') || actionLower === 'hold') return 'text-yellow-500';
+            if (actionLower.includes('观望') || actionLower.includes('谨慎')) return 'text-orange-500';
+            if (actionLower.includes('卖出') || actionLower.includes('回避') || actionLower === 'sell') return 'text-red-500';
+            return 'text-gray-400';
         }
         
         function formatAction(action) {
+            if (!action || action === '--') return '--';
+            // 如果已经是中文，直接返回
+            const chineseActions = ['强烈推荐', '强烈买入', '买入', '推荐', '持有', '观望', '谨慎', '卖出', '回避', '强烈卖出', '待分析'];
+            if (chineseActions.some(a => action.includes(a))) return action;
+            // 英文映射
             const map = { strong_buy: '强烈买入', buy: '买入', hold: '持有', sell: '卖出', strong_sell: '强烈卖出' };
-            return map[action] || '--';
+            return map[action] || action || '--';
         }
         
         function formatInvestor(type) {
-            const map = { conservative: '稳健型', growth: '成长型', aggressive: '激进型' };
-            return map[type] || '--';
+            if (!type || type === '--') return '--';
+            // 如果已经是中文，直接返回
+            const chineseTypes = ['稳健型', '价值型', '平衡型', '激进型', '成长型'];
+            if (chineseTypes.some(t => type.includes(t))) return type;
+            // 英文映射
+            const map = { conservative: '稳健型', value: '价值型', balanced: '平衡型', growth: '成长型', aggressive: '激进型' };
+            return map[type] || type || '--';
         }
         
         function formatValuation(val) {
-            const map = { undervalued: '低估', fair: '合理', overvalued: '高估' };
-            return map[val] || '--';
+            if (!val || val === '--') return '--';
+            // 如果已经是中文，直接返回
+            const chineseVals = ['低估', '合理偏低', '合理', '适中', '偏高', '高估', '具有长期价值', '价值有限', '待评估'];
+            if (chineseVals.some(v => val.includes(v))) return val;
+            // 英文映射
+            const map = { undervalued: '低估', fair: '合理', overvalued: '高估', 'slightly_undervalued': '合理偏低' };
+            return map[val] || val || '--';
         }
         
         function formatRiskLevel(level) {
