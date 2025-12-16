@@ -284,17 +284,28 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
         const cachedReport = await reportsService.getReport(parseInt(cachedReportId));
         
         if (cachedReport && cachedReport.status === 'completed') {
-          console.log(`[Cache Hit] Reusing analysis ${cachedReportId} for ${body.companyCode}`);
+          // 检查报告是否包含估值评估结果（新版本必须包含）
+          const analysisResult = cachedReport.analysisResult || {};
+          const hasValuation = analysisResult.valuationResult !== undefined;
           
-          // 直接返回缓存的报告ID
-          return c.json({
-            success: true,
-            reportId: parseInt(cachedReportId),
-            estimatedTime: 0, // 即时可用
-            message: '使用已有分析结果（24小时内）',
-            cached: true,
-            useD1: true,
-          });
+          if (!hasValuation) {
+            // 报告缺少估值数据，需要重新分析
+            console.log(`[Cache Invalidate] Report ${cachedReportId} missing valuationResult, re-analyzing`);
+            // 清除旧缓存
+            await c.env.CACHE.delete(cacheKey);
+          } else {
+            console.log(`[Cache Hit] Reusing analysis ${cachedReportId} for ${body.companyCode}`);
+            
+            // 直接返回缓存的报告ID
+            return c.json({
+              success: true,
+              reportId: parseInt(cachedReportId),
+              estimatedTime: 0, // 即时可用
+              message: '使用已有分析结果（24小时内）',
+              cached: true,
+              useD1: true,
+            });
+          }
         }
       }
       
