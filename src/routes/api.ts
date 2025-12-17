@@ -288,24 +288,23 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
           const analysisResult = cachedReport.analysisResult || {};
           const hasValuation = analysisResult.valuationResult !== undefined;
           
+          // 即使缺少估值数据，也优先使用已完成的缓存报告（避免配额不足时无法使用）
+          // 后续可以在配额充足时单独更新估值数据
           if (!hasValuation) {
-            // 报告缺少估值数据，需要重新分析
-            console.log(`[Cache Invalidate] Report ${cachedReportId} missing valuationResult, re-analyzing`);
-            // 清除旧缓存
-            await c.env.CACHE.delete(cacheKey);
+            console.log(`[Cache Warning] Report ${cachedReportId} missing valuationResult, but using cached data to avoid quota issues`);
           } else {
             console.log(`[Cache Hit] Reusing analysis ${cachedReportId} for ${body.companyCode}`);
-            
-            // 直接返回缓存的报告ID
-            return c.json({
-              success: true,
-              reportId: parseInt(cachedReportId),
-              estimatedTime: 0, // 即时可用
-              message: '使用已有分析结果（24小时内）',
-              cached: true,
-              useD1: true,
-            });
           }
+          
+          // 直接返回缓存的报告ID
+          return c.json({
+            success: true,
+            reportId: parseInt(cachedReportId),
+            estimatedTime: 0, // 即时可用
+            message: hasValuation ? '使用已有分析结果（24小时内）' : '使用已有分析结果（部分数据可能不完整）',
+            cached: true,
+            useD1: true,
+          });
         }
       }
       
@@ -331,6 +330,33 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
           });
         }
       }
+      
+      // ============ 数据库回退检查 ============
+      // 如果 KV 缓存中没有找到，直接从数据库查找最近的已完成报告
+      const reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      const recentReport = await c.env.DB.prepare(
+        `SELECT id, status, result_json FROM analysis_reports 
+         WHERE company_code = ? AND report_type = ? AND status = 'completed' 
+         ORDER BY id DESC LIMIT 1`
+      ).bind(body.companyCode, reportType).first<{id: number, status: string, result_json: string}>();
+      
+      if (recentReport && recentReport.status === 'completed') {
+        console.log(`[DB Fallback] Found completed report ${recentReport.id} for ${body.companyCode}`);
+        
+        // 重新设置 KV 缓存，以便下次快速命中
+        const cacheKey = `shared:analysis:${body.companyCode}:${reportType}`;
+        await c.env.CACHE.put(cacheKey, String(recentReport.id), { expirationTtl: 86400 }); // 24小时
+        
+        return c.json({
+          success: true,
+          reportId: recentReport.id,
+          estimatedTime: 0,
+          message: '使用已有分析结果',
+          cached: true,
+          useD1: true,
+        });
+      }
+      // ============ 数据库回退检查结束 ============
     }
     // ============ 共享缓存检查结束 ============
 
