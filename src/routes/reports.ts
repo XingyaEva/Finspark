@@ -413,8 +413,19 @@ reports.get('/:id/comic', async (c) => {
       return c.json({ success: false, error: '漫画不存在' }, 404);
     }
     
-    // 解析面板数据
-    const panels = comic.panels_json ? JSON.parse(comic.panels_json as string) : [];
+    // 解析面板数据 - 处理对象格式和数组格式
+    let panels: Array<{ imageUrl?: string; order?: number; [key: string]: unknown }> = [];
+    if (comic.panels_json) {
+      const parsed = JSON.parse(comic.panels_json as string);
+      // 如果是对象格式 {"0": {...}, "1": {...}}，转换为数组
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        panels = Object.values(parsed);
+        // 按 order 字段排序
+        panels.sort((a, b) => (a.order || 0) - (b.order || 0));
+      } else if (Array.isArray(parsed)) {
+        panels = parsed;
+      }
+    }
     
     // 从KV恢复图片数据
     const panelsWithImages = await Promise.all(
