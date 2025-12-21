@@ -617,6 +617,15 @@ app.get('/analysis', (c) => {
         .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 100; }
         .modal.active { display: flex; align-items: center; justify-content: center; }
         .comic-panel { background: #1a1a2e; border: 2px solid #d4af37; border-radius: 12px; }
+        /* 长图漫画样式 */
+        .comic-long-card { max-width: 680px; margin: 0 auto; }
+        .comic-long-panel { position: relative; }
+        .comic-long-panel::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+        .comic-grid-panel { min-height: 280px; }
+        .comic-grid-card .comic-grid-panel:nth-child(odd) { border-right: 1px solid rgba(100, 100, 120, 0.3); }
+        .comic-grid-card .comic-grid-panel:nth-child(-n+6) { border-bottom: 1px solid rgba(100, 100, 120, 0.3); }
+        .comic-highlights { border-top: 1px solid rgba(212, 175, 55, 0.3); }
+        .layout-option.selected { border-width: 2px; }
         .loading-spinner { border: 3px solid rgba(212, 175, 55, 0.2); border-top-color: #d4af37; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
     </style>
@@ -1172,17 +1181,36 @@ app.get('/analysis', (c) => {
                 </div>
             </div>
             
-            <!-- 输出格式选择 -->
+            <!-- 展示布局选择 -->
             <div class="mb-6">
-                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-file-image mr-2"></i>输出格式</h4>
+                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-th mr-2"></i>展示布局</h4>
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="layout-option cursor-pointer p-3 rounded-lg border-2 border-yellow-500 bg-yellow-900/20 text-center" data-layout="single-column">
+                        <input type="radio" name="displayLayout" value="single-column" checked class="hidden">
+                        <div class="text-2xl mb-2">📜</div>
+                        <div class="text-sm text-yellow-300 font-semibold">单列长图</div>
+                        <div class="text-xs text-gray-400 mt-1">1列 × 8行 纵向排列</div>
+                    </label>
+                    <label class="layout-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-blue-400 text-center" data-layout="double-column">
+                        <input type="radio" name="displayLayout" value="double-column" class="hidden">
+                        <div class="text-2xl mb-2">🖼️</div>
+                        <div class="text-sm text-blue-300 font-semibold">双列网格</div>
+                        <div class="text-xs text-gray-400 mt-1">2列 × 4行 紧凑展示</div>
+                    </label>
+                </div>
+            </div>
+            
+            <!-- 输出格式选择（微信公众号导出） -->
+            <div class="mb-6">
+                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-file-image mr-2"></i>导出格式</h4>
                 <div class="flex gap-4">
                     <label class="flex items-center cursor-pointer">
                         <input type="radio" name="outputFormat" value="grid" checked class="mr-2 accent-yellow-500">
-                        <span class="text-gray-300">🖼️ 网格布局（适合网页展示）</span>
+                        <span class="text-gray-300">🌐 网页版</span>
                     </label>
                     <label class="flex items-center cursor-pointer">
                         <input type="radio" name="outputFormat" value="vertical-scroll" class="mr-2 accent-yellow-500">
-                        <span class="text-gray-300">📜 长图文（适合微信公众号）</span>
+                        <span class="text-gray-300">📱 微信公众号长图</span>
                     </label>
                 </div>
             </div>
@@ -1226,6 +1254,7 @@ app.get('/analysis', (c) => {
         let selectedCharacterSet = 'nezha-movie';
         let selectedCharacterId = 'nezha';
         let selectedOutputFormat = 'grid';
+        let selectedDisplayLayout = 'single-column'; // 'single-column' or 'double-column'
         
         // 角色名称映射
         const characterNames = {
@@ -2990,6 +3019,29 @@ app.get('/analysis', (c) => {
                     console.log('[Comic Config] Selected:', selectedCharacterSet, selectedCharacterId);
                 });
             });
+            
+            // 绑定布局选择事件
+            document.querySelectorAll('.layout-option').forEach(option => {
+                option.addEventListener('click', () => {
+                    // 移除其他选中状态
+                    document.querySelectorAll('.layout-option').forEach(opt => {
+                        opt.classList.remove('border-yellow-500', 'border-blue-500', 'bg-yellow-900/20', 'bg-blue-900/20');
+                        opt.classList.add('border-gray-600');
+                    });
+                    // 添加选中状态
+                    const layout = option.dataset.layout;
+                    if (layout === 'single-column') {
+                        option.classList.add('border-yellow-500', 'bg-yellow-900/20');
+                    } else {
+                        option.classList.add('border-blue-500', 'bg-blue-900/20');
+                    }
+                    option.classList.remove('border-gray-600');
+                    option.querySelector('input').checked = true;
+                    
+                    selectedDisplayLayout = layout;
+                    console.log('[Comic Config] Layout:', selectedDisplayLayout);
+                });
+            });
         }
         
         function hideComicConfigModal() {
@@ -3033,6 +3085,7 @@ app.get('/analysis', (c) => {
                     // 缓存命中！秒级响应
                     console.log('[Comic] Cache hit! Pre-generated comic found with', checkData.comic.panels.length, 'panels');
                     document.getElementById('comicModal').classList.remove('active');
+                    currentComicData = checkData.comic; // 缓存漫画数据用于布局切换
                     displayComic(checkData.comic);
                     return;
                 }
@@ -3064,6 +3117,7 @@ app.get('/analysis', (c) => {
                 document.getElementById('comicModal').classList.remove('active');
                 
                 if (data.success) {
+                    currentComicData = data.comic; // 缓存漫画数据用于布局切换
                     displayComic(data.comic);
                     console.log('[Comic] Generated with', data.comic.panels?.length || 0, 'panels');
                     
@@ -3150,6 +3204,9 @@ app.get('/analysis', (c) => {
             }
         }
         
+        // 当前漫画数据缓存
+        let currentComicData = null;
+        
         // 加载已有漫画
         async function loadComic() {
             try {
@@ -3157,6 +3214,7 @@ app.get('/analysis', (c) => {
                 const data = await response.json();
                 
                 if (data.success) {
+                    currentComicData = data.comic; // 缓存漫画数据用于布局切换
                     displayComic(data.comic);
                     document.getElementById('viewComicBtn').classList.remove('hidden');
                     document.getElementById('generateComicBtn').classList.add('hidden');
@@ -3166,7 +3224,7 @@ app.get('/analysis', (c) => {
             }
         }
         
-        // 显示漫画 - 支持丰富面板和拟人化角色（增强版）
+        // 显示漫画 - 支持长图布局（单列/双列）
         function displayComic(comic) {
             const comicSection = document.getElementById('comicSection');
             const comicContent = document.getElementById('comicContent');
@@ -3176,106 +3234,134 @@ app.get('/analysis', (c) => {
             
             const panels = comic.panels || [];
             const panelCount = panels.length;
+            const companyName = currentReport?.companyName || name || '公司';
+            const layout = selectedDisplayLayout; // 'single-column' or 'double-column'
             
-            // 智能布局：根据面板数量选择最佳网格布局
-            let gridClass;
-            if (panelCount <= 2) {
-                gridClass = 'md:grid-cols-2';
-            } else if (panelCount <= 4) {
-                gridClass = 'md:grid-cols-2';
-            } else if (panelCount <= 6) {
-                gridClass = 'md:grid-cols-3';
-            } else {
-                gridClass = 'md:grid-cols-4'; // 7-8个面板用4列
-            }
+            // 获取角色信息
+            const charName = characterNames[selectedCharacterId] || comic.mainCharacter?.name || '财报解读官';
             
-            // 显示标题和主角信息（增强版）
-            let headerHtml = '';
-            if (comic.title || comic.mainCharacter) {
-                headerHtml = \`
-                    <div class="col-span-full mb-6 p-5 bg-gradient-to-r from-gray-800/70 to-gray-900/70 rounded-xl border border-yellow-600/40 shadow-lg">
-                        <div class="flex items-start justify-between flex-wrap gap-4">
-                            <div class="flex-1">
-                                \${comic.title ? \`<h4 class="text-2xl font-bold gold-gradient mb-3">\${comic.title}</h4>\` : ''}
-                                \${comic.mainCharacter ? \`
-                                    <div class="flex items-center gap-4">
-                                        <div class="w-16 h-16 rounded-full bg-gradient-to-br from-yellow-500 via-yellow-600 to-yellow-700 flex items-center justify-center shadow-lg">
-                                            <i class="fas fa-user-tie text-black text-2xl"></i>
-                                        </div>
-                                        <div class="flex-1">
-                                            <div class="font-bold text-lg text-white">\${comic.mainCharacter.name || '主角'}</div>
-                                            <div class="text-sm text-gray-300 mt-1">\${comic.mainCharacter.description || ''}</div>
-                                            \${comic.mainCharacter.personality ? \`<div class="text-xs text-yellow-400 mt-1"><i class="fas fa-sparkles mr-1"></i>\${comic.mainCharacter.personality}</div>\` : ''}
-                                        </div>
-                                    </div>
-                                \` : ''}
+            // 根据布局选择样式
+            const isSingleColumn = layout === 'single-column';
+            
+            // 生成长图头部
+            const headerHtml = \`
+                <div class="comic-long-header w-full bg-gradient-to-br from-yellow-600 via-yellow-500 to-yellow-400 rounded-t-2xl p-6 text-center relative overflow-hidden">
+                    <div class="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxjaXJjbGUgY3g9IjIwIiBjeT0iMjAiIHI9IjIiIGZpbGw9InJnYmEoMCwwLDAsMC4xKSIvPjwvZz48L3N2Zz4=')] opacity-30"></div>
+                    <div class="relative z-10">
+                        <div class="text-4xl font-bold text-black mb-2">\${companyName}</div>
+                        <div class="text-lg text-black/80 mb-4">财报漫画解读</div>
+                        <div class="inline-flex items-center gap-3 bg-black/20 px-4 py-2 rounded-full">
+                            <div class="w-10 h-10 rounded-full bg-white flex items-center justify-center shadow-lg">
+                                <i class="fas fa-user-tie text-yellow-600 text-lg"></i>
                             </div>
-                            <div class="text-right">
-                                <div class="text-xs text-gray-500">共 \${panelCount} 格漫画</div>
-                                <div class="text-sm text-yellow-400 mt-1"><i class="fas fa-palette mr-1"></i>商业插画风格</div>
+                            <div class="text-left">
+                                <div class="text-sm font-bold text-white">\${charName}</div>
+                                <div class="text-xs text-white/70">为您解读</div>
                             </div>
                         </div>
                     </div>
-                \`;
-            }
-            
-            // 面板渲染（增强版）
-            const panelsHtml = panels.map((panel, index) => {
-                const hasImage = panel.imageUrl && !panel.imageUrl.includes('placeholder');
-                const moodClass = panel.mood === '积极' ? 'border-green-500/30' : 
-                                 panel.mood === '谨慎' ? 'border-orange-500/30' : 
-                                 panel.mood === '紧张' ? 'border-red-500/30' : 'border-yellow-500/30';
-                
-                return \`
-                <div class="comic-panel p-4 relative group hover:shadow-xl transition-all duration-300 \${moodClass}">
-                    <!-- 面板编号 -->
-                    <div class="absolute top-3 left-3 w-9 h-9 rounded-full bg-gradient-to-br from-yellow-500 to-yellow-700 flex items-center justify-center text-black font-bold text-sm z-10 shadow-md">\${index + 1}</div>
-                    
-                    <!-- 图片区域 -->
-                    \${hasImage ? 
-                        \`<img src="\${panel.imageUrl}" alt="漫画面板 \${index + 1}" 
-                            class="w-full aspect-square object-cover rounded-lg mb-3 border-2 border-gray-600 hover:border-yellow-500 transition-colors cursor-pointer"
-                            onclick="window.open('\${panel.imageUrl}', '_blank')"
-                            loading="lazy">\` : 
-                        \`<div class="w-full aspect-square bg-gradient-to-br from-gray-800 via-gray-850 to-gray-900 rounded-lg mb-3 flex items-center justify-center border-2 border-gray-600 relative overflow-hidden">
-                            <div class="absolute inset-0 bg-gradient-to-br from-yellow-900/10 to-transparent"></div>
-                            <div class="text-center p-4 relative z-10">
-                                <i class="fas fa-magic text-4xl text-yellow-600/50 mb-3"></i>
-                                <p class="text-sm text-gray-400">\${panel.scene || '场景描述'}</p>
-                                <p class="text-xs text-gray-500 mt-2">图片生成中...</p>
-                            </div>
-                        </div>\`
-                    }
-                    
-                    <!-- 旁白/说明文字 -->
-                    <div class="text-sm text-gray-200 font-medium mb-2 leading-relaxed">\${panel.caption || ''}</div>
-                    
-                    <!-- 对话框 -->
-                    \${panel.dialogue ? \`
-                        <div class="bg-gradient-to-r from-yellow-600/15 to-yellow-500/5 border-l-3 border-yellow-500 pl-3 py-2 mt-2 rounded-r">
-                            <div class="text-sm gold-text italic font-medium">"\${panel.dialogue}"</div>
-                        </div>
-                    \` : ''}
-                    
-                    <!-- 视觉隐喻（悬停显示） -->
-                    \${panel.visualMetaphor ? \`
-                        <div class="text-xs text-gray-400 mt-3 opacity-60 group-hover:opacity-100 transition-opacity bg-gray-800/50 p-2 rounded">
-                            <i class="fas fa-lightbulb text-yellow-500 mr-1"></i>
-                            <span class="text-gray-300">\${panel.visualMetaphor}</span>
-                        </div>
-                    \` : ''}
                 </div>
             \`;
+            
+            // 生成面板HTML - 长图样式
+            const panelsHtml = panels.map((panel, index) => {
+                const hasImage = panel.imageUrl && !panel.imageUrl.includes('placeholder');
+                const moodColors = {
+                    '积极': { bg: 'from-green-900/30 to-green-800/20', border: 'border-green-500/50', badge: 'bg-green-500' },
+                    '谨慎': { bg: 'from-orange-900/30 to-orange-800/20', border: 'border-orange-500/50', badge: 'bg-orange-500' },
+                    '紧张': { bg: 'from-red-900/30 to-red-800/20', border: 'border-red-500/50', badge: 'bg-red-500' },
+                    '中性': { bg: 'from-blue-900/30 to-blue-800/20', border: 'border-blue-500/50', badge: 'bg-blue-500' }
+                };
+                const mood = moodColors[panel.mood] || moodColors['中性'];
+                
+                // 单列布局：大图+详细文字
+                if (isSingleColumn) {
+                    return \`
+                    <div class="comic-long-panel relative bg-gradient-to-br \${mood.bg} \${mood.border} border-l-4 p-5 transition-all duration-300 hover:shadow-lg">
+                        <!-- 面板编号和标题 -->
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-yellow-500 to-yellow-700 flex items-center justify-center text-black font-bold text-lg shadow-md">\${index + 1}</div>
+                            <div class="flex-1">
+                                <div class="text-lg font-bold text-white">\${panel.caption || '第' + (index + 1) + '章'}</div>
+                            </div>
+                            \${panel.mood ? \`<span class="px-2 py-1 \${mood.badge} text-white text-xs rounded-full">\${panel.mood}</span>\` : ''}
+                        </div>
+                        
+                        <!-- 图片区域 - 大图展示 -->
+                        <div class="mb-4">
+                            \${hasImage ? 
+                                \`<img src="\${panel.imageUrl}" alt="漫画面板 \${index + 1}" 
+                                    class="w-full max-h-[400px] object-contain rounded-xl border-2 border-gray-600 hover:border-yellow-500 transition-colors cursor-pointer shadow-lg"
+                                    onclick="window.open('\${panel.imageUrl}', '_blank')"
+                                    loading="lazy">\` : 
+                                \`<div class="w-full h-64 bg-gradient-to-br from-gray-800 to-gray-900 rounded-xl flex items-center justify-center border-2 border-gray-600">
+                                    <div class="text-center p-4">
+                                        <i class="fas fa-image text-4xl text-gray-600 mb-2"></i>
+                                        <p class="text-sm text-gray-500">\${panel.scene || '图片加载中...'}</p>
+                                    </div>
+                                </div>\`
+                            }
+                        </div>
+                        
+                        <!-- 对话框 - 醒目展示 -->
+                        \${panel.dialogue ? \`
+                            <div class="bg-gradient-to-r from-yellow-600/20 to-yellow-500/10 border-l-4 border-yellow-500 p-4 rounded-r-lg mb-3">
+                                <div class="flex items-start gap-3">
+                                    <i class="fas fa-comment-dots text-yellow-500 text-xl mt-1"></i>
+                                    <div class="text-base gold-text italic font-medium leading-relaxed">"\${panel.dialogue}"</div>
+                                </div>
+                            </div>
+                        \` : ''}
+                        
+                        <!-- 视觉隐喻提示 -->
+                        \${panel.visualMetaphor ? \`
+                            <div class="flex items-start gap-2 p-3 bg-gray-800/50 rounded-lg">
+                                <i class="fas fa-lightbulb text-yellow-500 mt-0.5"></i>
+                                <span class="text-sm text-gray-300">\${panel.visualMetaphor}</span>
+                            </div>
+                        \` : ''}
+                    </div>
+                    \`;
+                } else {
+                    // 双列布局：紧凑卡片
+                    return \`
+                    <div class="comic-grid-panel relative bg-gradient-to-br \${mood.bg} rounded-xl \${mood.border} border overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02]">
+                        <!-- 图片区域 -->
+                        <div class="relative">
+                            \${hasImage ? 
+                                \`<img src="\${panel.imageUrl}" alt="漫画面板 \${index + 1}" 
+                                    class="w-full aspect-square object-cover cursor-pointer"
+                                    onclick="window.open('\${panel.imageUrl}', '_blank')"
+                                    loading="lazy">\` : 
+                                \`<div class="w-full aspect-square bg-gradient-to-br from-gray-800 to-gray-900 flex items-center justify-center">
+                                    <div class="text-center p-4">
+                                        <i class="fas fa-image text-3xl text-gray-600 mb-2"></i>
+                                        <p class="text-xs text-gray-500">图片加载中</p>
+                                    </div>
+                                </div>\`
+                            }
+                            <!-- 面板编号角标 -->
+                            <div class="absolute top-3 left-3 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-500 to-yellow-700 flex items-center justify-center text-black font-bold text-sm shadow-lg">\${index + 1}</div>
+                            \${panel.mood ? \`<span class="absolute top-3 right-3 px-2 py-1 \${mood.badge} text-white text-xs rounded-full shadow">\${panel.mood}</span>\` : ''}
+                        </div>
+                        
+                        <!-- 文字内容区域 -->
+                        <div class="p-4">
+                            <div class="text-sm font-bold text-white mb-2">\${panel.caption || ''}</div>
+                            \${panel.dialogue ? \`
+                                <div class="text-xs gold-text italic border-l-2 border-yellow-500 pl-2">"\${panel.dialogue}"</div>
+                            \` : ''}
+                        </div>
+                    </div>
+                    \`;
+                }
             }).join('');
             
-            comicContent.className = \`grid \${gridClass} gap-5\`;
-            comicContent.innerHTML = headerHtml + panelsHtml;
-            
-            // 显示财务亮点（增强版）
-            let footerHtml = '';
+            // 生成财务亮点
+            let highlightsHtml = '';
             if (comic.financialHighlights?.length > 0) {
-                footerHtml += \`
-                    <div class="col-span-full mt-6 p-5 bg-gradient-to-r from-gray-800/50 to-gray-900/50 rounded-xl border border-gray-700">
+                highlightsHtml = \`
+                    <div class="comic-highlights p-5 bg-gradient-to-r from-gray-800/70 to-gray-900/70 \${isSingleColumn ? '' : 'col-span-2'}">
                         <div class="text-base font-bold gold-text mb-3"><i class="fas fa-chart-line mr-2"></i>财务数据亮点</div>
                         <div class="flex flex-wrap gap-2">
                             \${comic.financialHighlights.map(h => \`
@@ -3288,26 +3374,88 @@ app.get('/analysis', (c) => {
                 \`;
             }
             
-            // 投资信息总结
-            comicSummary.innerHTML = comic.summary ? \`
-                <div class="flex items-start gap-3 p-4 bg-gradient-to-r from-yellow-600/10 to-transparent rounded-lg border-l-4 border-yellow-500">
-                    <i class="fas fa-comment-dollar gold-text text-xl mt-0.5"></i>
-                    <div>
-                        <div class="text-xs text-gray-500 mb-1">投资信息</div>
-                        <span class="text-gray-200">\${comic.summary}</span>
+            // 生成长图底部
+            const footerHtml = \`
+                <div class="comic-long-footer w-full bg-gradient-to-br from-gray-800 to-gray-900 rounded-b-2xl p-6 text-center \${isSingleColumn ? '' : 'col-span-2'}">
+                    \${comic.summary ? \`
+                        <div class="flex items-start gap-3 p-4 bg-gradient-to-r from-yellow-600/15 to-transparent rounded-lg border border-yellow-600/30 mb-4 text-left">
+                            <i class="fas fa-comment-dollar gold-text text-xl mt-0.5"></i>
+                            <div>
+                                <div class="text-xs text-gray-500 mb-1">投资总结</div>
+                                <span class="text-gray-200">\${comic.summary}</span>
+                            </div>
+                        </div>
+                    \` : ''}
+                    <div class="text-xs text-gray-500">
+                        <i class="fas fa-magic mr-1"></i>由 Genspark AI 生成 | 共 \${panelCount} 格漫画
                     </div>
                 </div>
-            \` : '';
+            \`;
             
-            if (footerHtml) {
-                comicContent.insertAdjacentHTML('beforeend', footerHtml);
+            // 布局切换按钮
+            const layoutSwitchHtml = \`
+                <div class="flex justify-center gap-3 mb-4 \${isSingleColumn ? '' : 'col-span-2'}">
+                    <button onclick="switchComicLayout('single-column')" class="px-4 py-2 rounded-lg text-sm transition-all \${isSingleColumn ? 'bg-yellow-600 text-black font-bold' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}">
+                        <i class="fas fa-list mr-1"></i>单列长图
+                    </button>
+                    <button onclick="switchComicLayout('double-column')" class="px-4 py-2 rounded-lg text-sm transition-all \${!isSingleColumn ? 'bg-blue-600 text-white font-bold' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}">
+                        <i class="fas fa-th-large mr-1"></i>双列网格
+                    </button>
+                </div>
+            \`;
+            
+            // 组装完整内容
+            if (isSingleColumn) {
+                // 单列布局：一整个长卡片
+                comicContent.className = 'flex flex-col max-w-2xl mx-auto';
+                comicContent.innerHTML = \`
+                    <div class="comic-long-card rounded-2xl overflow-hidden shadow-2xl border border-yellow-600/30">
+                        \${headerHtml}
+                        <div class="comic-panels-container bg-gradient-to-b from-gray-900 via-gray-850 to-gray-900 divide-y divide-gray-700/50">
+                            \${panelsHtml}
+                        </div>
+                        \${highlightsHtml}
+                        \${footerHtml}
+                    </div>
+                    \${layoutSwitchHtml}
+                \`;
+            } else {
+                // 双列布局：2x4网格
+                comicContent.className = 'flex flex-col';
+                comicContent.innerHTML = \`
+                    <div class="comic-grid-card rounded-2xl overflow-hidden shadow-2xl border border-blue-600/30 max-w-4xl mx-auto w-full">
+                        \${headerHtml}
+                        <div class="grid grid-cols-2 gap-0 bg-gradient-to-b from-gray-900 to-gray-850">
+                            \${panelsHtml}
+                        </div>
+                        \${highlightsHtml}
+                        \${footerHtml}
+                    </div>
+                    \${layoutSwitchHtml}
+                \`;
             }
+            
+            comicSummary.innerHTML = '';
             
             document.getElementById('viewComicBtn').classList.remove('hidden');
             document.getElementById('generateComicBtn').classList.add('hidden');
             
             // 滚动到漫画区域
             comicSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        
+        // 切换漫画布局
+        function switchComicLayout(layout) {
+            selectedDisplayLayout = layout;
+            // 重新渲染当前漫画（使用缓存数据）
+            if (currentComicData) {
+                displayComic(currentComicData);
+            } else if (currentReport && currentReport.comic) {
+                displayComic(currentReport.comic);
+            } else {
+                // 重新加载漫画
+                loadComic();
+            }
         }
         
         // 显示文字版漫画
