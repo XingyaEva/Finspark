@@ -2650,15 +2650,9 @@ app.get('/analysis', (c) => {
                 try {
                     let raw = insight.rawResult;
                     // 处理 markdown 代码块格式
-                    if (raw.startsWith('\`\`\`json')) {
-                        raw = raw.slice(7);
-                    } else if (raw.startsWith('\`\`\`')) {
-                        raw = raw.slice(3);
-                    }
+                    raw = raw.replace(/^\`\`\`json\s*/i, '').replace(/^\`\`\`\s*/i, '');
+                    raw = raw.replace(/\`\`\`\s*$/i, '');
                     raw = raw.trim();
-                    if (raw.endsWith('\`\`\`')) {
-                        raw = raw.slice(0, -3);
-                    }
                     
                     // 尝试完整解析
                     try {
@@ -2670,39 +2664,40 @@ app.get('/analysis', (c) => {
                         // JSON被截断，尝试提取可用数据
                         console.log('JSON truncated, extracting available data...');
                         
-                        // 提取 summary 部分
-                        const summaryMatch = raw.match(/"summary"\s*:\s*\{([^}]+)\}/);
-                        if (summaryMatch) {
-                            try {
-                                const summaryJson = '{' + summaryMatch[1] + '}';
-                                const extractedSummary = JSON.parse(summaryJson);
-                                parsedData = { ...parsedData, ...extractedSummary };
-                            } catch (e) {
-                                // 逐个字段提取
-                                const businessTrendMatch = raw.match(/"businessTrend"\s*:\s*"([^"]+)"/);
-                                const industryPositionMatch = raw.match(/"industryPosition"\s*:\s*"([^"]+)"/);
-                                const competitiveAdvantageMatch = raw.match(/"competitiveAdvantage"\s*:\s*"([^"]+)"/);
-                                const growthDriverMatch = raw.match(/"growthDriver"\s*:\s*"([^"]+)"/);
-                                const oneSentenceMatch = raw.match(/"oneSentence"\s*:\s*"([^"]+)"/);
-                                const coreBusinessContributionMatch = raw.match(/"coreBusinessContribution"\s*:\s*"([^"]+)"/);
-                                
-                                if (businessTrendMatch) parsedData.businessTrend = businessTrendMatch[1];
-                                if (industryPositionMatch) parsedData.industryPosition = industryPositionMatch[1];
-                                if (competitiveAdvantageMatch) parsedData.competitiveAdvantage = competitiveAdvantageMatch[1];
-                                if (growthDriverMatch) parsedData.growthDriver = growthDriverMatch[1];
-                                if (oneSentenceMatch) parsedData.oneSentence = oneSentenceMatch[1];
-                                if (coreBusinessContributionMatch) parsedData.coreBusinessContribution = coreBusinessContributionMatch[1];
-                            }
-                        }
+                        // 使用RegExp构造函数避免模板字符串转义问题
+                        const extractField = (fieldName) => {
+                            // 在模板字符串中需要4个反斜杠来得到1个
+                            const regex = new RegExp('"' + fieldName + '"' + String.fromCharCode(92) + 's*:' + String.fromCharCode(92) + 's*"([^"]+)"');
+                            const match = raw.match(regex);
+                            return match ? match[1] : null;
+                        };
+                        
+                        // 直接逐个字段提取
+                        const businessTrend = extractField('businessTrend');
+                        const industryPosition = extractField('industryPosition');
+                        const competitiveAdvantage = extractField('competitiveAdvantage');
+                        const growthDriver = extractField('growthDriver');
+                        const oneSentence = extractField('oneSentence');
+                        const coreBusinessContribution = extractField('coreBusinessContribution');
+                        
+                        if (businessTrend) parsedData.businessTrend = businessTrend;
+                        if (industryPosition) parsedData.industryPosition = industryPosition;
+                        if (competitiveAdvantage) parsedData.competitiveAdvantage = competitiveAdvantage;
+                        if (growthDriver) parsedData.growthDriver = growthDriver;
+                        if (oneSentence) parsedData.oneSentence = oneSentence;
+                        if (coreBusinessContribution) parsedData.coreBusinessContribution = coreBusinessContribution;
+                        
+                        console.log('Extracted parsedData:', parsedData);
                         
                         // 提取 byProduct 部分
-                        const byProductMatch = raw.match(/"byProduct"\s*:\s*"([^"]+)"/);
-                        if (byProductMatch) {
-                            revenueBreakdown.byProduct = byProductMatch[1];
+                        const byProduct = extractField('byProduct');
+                        if (byProduct) {
+                            revenueBreakdown.byProduct = byProduct;
                         }
                         
                         // 提取 byChannel 部分（可能被截断）
-                        const byChannelMatch = raw.match(/"byChannel"\s*:\s*"([^"]*)/);
+                        const byChannelRegex = new RegExp('"byChannel"' + String.fromCharCode(92) + 's*:' + String.fromCharCode(92) + 's*"([^"]*)');
+                        const byChannelMatch = raw.match(byChannelRegex);
                         if (byChannelMatch && byChannelMatch[1].length > 50) {
                             revenueBreakdown.byChannel = byChannelMatch[1] + '...';
                         }
