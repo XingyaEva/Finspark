@@ -1,8 +1,9 @@
 // 报告相关 API 路由 - PDF 导出和漫画生成
+// 支持IP角色系统和长图文输出格式
 
 import { Hono } from 'hono';
 import { createReportsService } from '../services/reports';
-import { createComicService } from '../services/comic';
+import { createComicService, type ComicGenerationConfig } from '../services/comic';
 import { generatePrintableReport, type PDFReportOptions } from '../services/pdf';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import type { Bindings, AnalysisReport } from '../types';
@@ -222,14 +223,23 @@ reports.get('/:id/pdf', async (c) => {
   }
 });
 
-// ============ 生成漫画 ============
+// ============ 生成漫画（支持IP角色和长图文）============
 reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
   try {
     const reportId = parseInt(c.req.param('id'));
     const userId = c.get('userId');
+    
+    // 支持完整的漫画生成配置参数
     const body = await c.req.json<{
-      style?: 'modern' | 'classic' | 'minimal';
+      style?: 'business' | 'modern' | 'classic' | 'nezha' | 'custom';
       panelCount?: number;
+      // IP角色系统参数
+      characterSetId?: string;       // 角色集ID（默认：nezha-movie）
+      mainCharacterId?: string;      // 主角ID（默认：nezha）
+      // 输出格式
+      outputFormat?: 'grid' | 'vertical-scroll';  // 网格/长图滚动
+      // 强制重新生成
+      forceRegenerate?: boolean;
     }>();
     
     if (isNaN(reportId)) {
@@ -251,23 +261,45 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       return c.json({ success: false, error: '报告尚未完成，无法生成漫画' }, 400);
     }
     
-    // 检查是否已有漫画
-    if (report.comic_status === 'completed' && report.comic_id) {
+    // 检查是否已有漫画（除非强制重新生成）
+    if (!body.forceRegenerate && report.comic_status === 'completed' && report.comic_id) {
       // 返回现有漫画
       const existingComic = await c.env.DB.prepare(
         'SELECT * FROM comic_reports WHERE id = ?'
       ).bind(report.comic_id).first();
       
       if (existingComic) {
+        // 从KV恢复图片数据
+        const panels = existingComic.panels_json ? JSON.parse(existingComic.panels_json as string) : [];
+        const panelsWithImages = await Promise.all(
+          panels.map(async (panel: { imageUrl?: string; [key: string]: unknown }) => {
+            if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
+              const imageKey = panel.imageUrl.replace('kv:', '');
+              try {
+                const imageData = await c.env.CACHE.get(imageKey);
+                if (imageData) {
+                  return { ...panel, imageUrl: imageData };
+                }
+              } catch (e) {
+                console.error(`[Comic] Failed to restore image from KV:`, e);
+              }
+            }
+            return panel;
+          })
+        );
+        
         return c.json({
           success: true,
           comic: {
             id: existingComic.id,
             style: existingComic.style,
             summary: existingComic.summary,
-            panels: existingComic.panels_json ? JSON.parse(existingComic.panels_json as string) : [],
+            panels: panelsWithImages,
             status: existingComic.status,
+            characterSetId: existingComic.character_set_id,
+            mainCharacterId: existingComic.main_character_id,
           },
+          cached: true,
         });
       }
     }
@@ -283,20 +315,34 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       return c.json({ success: false, error: '无法获取报告结果' }, 500);
     }
     
-    // 生成漫画 - 支持动态面板数量
+    // 构建完整的漫画生成配置
     const comicService = createComicService(c.env.VECTORENGINE_API_KEY);
     const reportData = { ...result, companyName: report.company_name } as Partial<AnalysisReport>;
     
-    // 如果没有指定面板数量，让服务根据分析内容动态决定
-    const config: { style?: string; minPanels?: number; maxPanels?: number } = {};
+    // 配置对象 - 支持IP角色和输出格式
+    const config: Partial<ComicGenerationConfig> = {
+      apiKey: c.env.VECTORENGINE_API_KEY,
+    };
+    
+    // 样式
     if (body.style) config.style = body.style;
+    
+    // 面板数量
     if (body.panelCount) {
       config.minPanels = body.panelCount;
       config.maxPanels = body.panelCount;
     }
-    // 否则不设置，使用动态计算
     
-    console.log(`[Comic API] Generating comic for ${report.company_name}, config:`, config);
+    // IP角色配置（默认使用哪吒）
+    config.characterSetId = body.characterSetId || 'nezha-movie';
+    config.mainCharacterId = body.mainCharacterId || 'nezha';
+    
+    // 输出格式
+    config.outputFormat = body.outputFormat || 'grid';
+    
+    console.log(`[Comic API] Generating comic for ${report.company_name}`);
+    console.log(`[Comic API] Config: characterSet=${config.characterSetId}, character=${config.mainCharacterId}, format=${config.outputFormat}`);
+    
     const comicResult = await comicService.generateComic(reportData, config);
     
     if (!comicResult.success || !comicResult.comic) {
@@ -339,10 +385,10 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       })
     );
     
-    // 保存漫画到数据库（不含Base64数据）
+    // 保存漫画到数据库（不含Base64数据，包含IP角色信息）
     const comicInsertResult = await c.env.DB.prepare(`
-      INSERT INTO comic_reports (report_id, user_id, company_code, company_name, style, summary, panels_json, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
+      INSERT INTO comic_reports (report_id, user_id, company_code, company_name, style, summary, panels_json, status, character_set_id, main_character_id, output_format)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?)
     `).bind(
       reportId,
       userId || null,
@@ -350,7 +396,10 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       report.company_name,
       comicResult.comic.style || 'modern',
       comicResult.comic.summary || '',
-      JSON.stringify(processedPanels)
+      JSON.stringify(processedPanels),
+      config.characterSetId || 'nezha-movie',
+      config.mainCharacterId || 'nezha',
+      config.outputFormat || 'grid'
     ).run();
     
     const comicId = comicInsertResult.meta.last_row_id as number;
@@ -376,16 +425,40 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       })
     );
     
-    return c.json({
+    // 构建响应数据
+    const responseData: {
+      success: boolean;
+      comic: {
+        id: number;
+        style: string;
+        summary: string;
+        panels: typeof panelsWithImages;
+        status: string;
+        characterSetId: string;
+        mainCharacterId: string;
+        mainCharacter?: { name: string; description: string; personality: string };
+      };
+      scrollHtml?: string;
+    } = {
       success: true,
       comic: {
         id: comicId,
-        style: comicResult.comic.style,
-        summary: comicResult.comic.summary,
+        style: comicResult.comic.style || 'modern',
+        summary: comicResult.comic.summary || '',
         panels: panelsWithImages,
         status: 'completed',
+        characterSetId: config.characterSetId || 'nezha-movie',
+        mainCharacterId: config.mainCharacterId || 'nezha',
+        mainCharacter: comicResult.comic.mainCharacter,
       },
-    });
+    };
+    
+    // 如果请求长图文格式，返回HTML
+    if (config.outputFormat === 'vertical-scroll' && comicResult.scrollHtml) {
+      responseData.scrollHtml = comicResult.scrollHtml;
+    }
+    
+    return c.json(responseData);
   } catch (error) {
     console.error('Generate comic error:', error);
     return c.json({ success: false, error: '生成漫画失败' }, 500);

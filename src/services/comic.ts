@@ -1,9 +1,11 @@
 // AI 漫画生成服务 - 使用 VectorEngine API (Gemini)
 // 将财报分析结果转化为拟人化商业插画风格漫画
-// 使用 gemini-3-pro-image-preview 模型生成高质量图片
+// 支持IP角色系统（默认使用哪吒电影角色）
+// 支持长图文格式输出
 
 import { COMIC_PROMPTS } from '../agents/prompts';
-import type { AnalysisReport, ComicData, ComicPanel } from '../types';
+import type { AnalysisReport, ComicData, ComicPanel, IPCharacter, ComicGenerationOptions, ScrollComicData } from '../types';
+import { characterService, NEZHA_CHARACTERS, DEFAULT_CHARACTER_ID } from './characters';
 
 // 图片生成模型
 // 可选模型：
@@ -15,9 +17,15 @@ const SCRIPT_MODEL = 'gemini-2.5-flash';
 
 export interface ComicGenerationConfig {
   apiKey: string;
-  style?: 'business' | 'modern' | 'classic';
+  style?: 'business' | 'modern' | 'classic' | 'nezha' | 'custom';
   minPanels?: number;
   maxPanels?: number;
+  // IP角色配置
+  characterSetId?: string;        // 角色集ID（默认：nezha-movie）
+  mainCharacterId?: string;       // 主角ID（默认：nezha）
+  customCharacter?: IPCharacter;  // 自定义角色
+  // 输出格式
+  outputFormat?: 'grid' | 'vertical-scroll';  // 网格/长图滚动
 }
 
 export interface ComicScript {
@@ -44,9 +52,11 @@ export interface ComicScript {
 
 export interface ComicGenerationResult {
   success: boolean;
-  comic?: ComicData;
+  comic?: ComicData | ScrollComicData;
   script?: ComicScript;
   error?: string;
+  // 新增：长图文HTML
+  scrollHtml?: string;
 }
 
 // 固定8格漫画面板 - 展示各Agent分析结果
@@ -71,6 +81,7 @@ function determinePanelCount(_report: Partial<AnalysisReport>): { min: number; m
 export class ComicService {
   private apiKey: string;
   private baseUrl = 'https://api.vectorengine.ai/v1';
+  private currentCharacter: IPCharacter | null = null;
   
   constructor(apiKey: string) {
     this.apiKey = apiKey;
@@ -82,15 +93,38 @@ export class ComicService {
   getRecommendedPanelCount(report: Partial<AnalysisReport>): number {
     return determinePanelCount(report).recommended;
   }
+
+  /**
+   * 获取当前使用的IP角色
+   */
+  private getIPCharacter(config: Partial<ComicGenerationConfig>): IPCharacter {
+    // 1. 优先使用自定义角色
+    if (config.customCharacter) {
+      return config.customCharacter;
+    }
+    
+    // 2. 使用指定的角色集和角色ID
+    if (config.characterSetId && config.mainCharacterId) {
+      const character = characterService.getCharacter(config.characterSetId, config.mainCharacterId);
+      if (character) return character;
+    }
+    
+    // 3. 默认使用哪吒角色
+    return characterService.getDefaultCharacter();
+  }
   
   /**
-   * 生成财报漫画 - 完整流程
+   * 生成财报漫画 - 完整流程（支持IP角色和长图文）
    */
   async generateComic(
     report: Partial<AnalysisReport>,
     config: Partial<ComicGenerationConfig> = {}
   ): Promise<ComicGenerationResult> {
     try {
+      // 0. 获取IP角色
+      this.currentCharacter = this.getIPCharacter(config);
+      console.log(`[Comic] Using character: ${this.currentCharacter.name} (${this.currentCharacter.id})`);
+      
       // 1. 智能确定面板数量（根据分析内容动态调整）
       const panelRange = determinePanelCount(report);
       // 使用推荐数量，除非用户明确指定
@@ -104,8 +138,8 @@ export class ComicService {
       console.log(`[Comic] Generating ${targetPanels} panels for ${report.companyName}`);
       console.log(`[Comic] Panel range: min=${panelRange.min}, max=${panelRange.max}, recommended=${panelRange.recommended}`);
       
-      // 2. 生成漫画脚本（使用深度分析数据）
-      const script = await this.generateComicScript(report, targetPanels);
+      // 2. 生成漫画脚本（使用深度分析数据 + IP角色）
+      const script = await this.generateComicScriptWithCharacter(report, targetPanels, this.currentCharacter);
       if (!script) {
         return { success: false, error: '生成漫画脚本失败' };
       }
@@ -130,8 +164,8 @@ export class ComicService {
           const globalIndex = batchStart + batchIndex;
           console.log(`[Comic] Generating image for panel ${globalIndex + 1}/${script.panels.length}...`);
           
-          // 构建商业插画风格的图片提示词
-          const fullPrompt = this.buildBusinessIllustrationPrompt(panelScript, script.mainCharacter);
+          // 使用IP角色构建图片提示词
+          const fullPrompt = this.buildIPCharacterPrompt(panelScript, this.currentCharacter!);
           
           // 使用 gemini-3-pro-image-preview 生成图片
           const imageUrl = await this.generateImageWithGemini(fullPrompt, globalIndex);
@@ -162,17 +196,27 @@ export class ComicService {
       // 按order排序
       panels.sort((a, b) => (a.order || 0) - (b.order || 0));
       
+      // 4. 构建漫画数据
+      const comicData: ComicData = {
+        title: script.title,
+        panels,
+        summary: script.investmentMessage,
+        style: config.style === 'nezha' ? 'modern' : (config.style || 'business') as 'business' | 'modern' | 'classic' | 'minimal',
+        mainCharacter: script.mainCharacter,
+        financialHighlights: script.financialHighlights,
+      };
+      
+      // 5. 如果需要长图文格式，生成HTML
+      let scrollHtml: string | undefined;
+      if (config.outputFormat === 'vertical-scroll') {
+        scrollHtml = this.generateScrollComicHtml(comicData, report.companyName || '财报分析');
+      }
+      
       return {
         success: true,
-        comic: {
-          title: script.title,
-          panels,
-          summary: script.investmentMessage,
-          style: 'business',
-          mainCharacter: script.mainCharacter,
-          financialHighlights: script.financialHighlights,
-        },
+        comic: comicData,
         script,
+        scrollHtml,
       };
     } catch (error) {
       console.error('[Comic] Generate comic error:', error);
@@ -252,6 +296,401 @@ ${analysisData}
       console.error('Generate script error:', error);
       return null;
     }
+  }
+
+  /**
+   * 生成漫画脚本 - 使用IP角色系统（新增方法）
+   */
+  private async generateComicScriptWithCharacter(
+    report: Partial<AnalysisReport>,
+    targetPanels: number,
+    character: IPCharacter
+  ): Promise<ComicScript | null> {
+    // 准备分析数据摘要
+    const analysisData = this.prepareAnalysisData(report);
+    const dialogueStyle = characterService.getDialogueStyle(character);
+    
+    const prompt = `你是一位顶级的财报漫画创意总监。
+
+## 你的任务
+将财报分析数据转化为一个由特定IP角色演绎的趣味漫画脚本。
+
+## 指定IP角色
+- **角色名称**: ${character.name} (${character.displayName})
+- **角色描述**: ${character.description}
+- **性格特点**: ${character.personality}
+- **标志性台词**: ${character.catchphrase || '无'}
+- **来源**: ${character.source}
+
+## 对话风格参考
+- 自我介绍: "${dialogueStyle.greetingStyle}"
+- 数据展示: "${dialogueStyle.dataStyle}"
+- 结论表达: "${dialogueStyle.conclusionStyle}"
+
+## 财报分析数据
+${analysisData}
+
+## 漫画脚本要求
+
+### 结构要求（固定${targetPanels}格）
+1. **第1格 [自我介绍]**: ${character.name}以{company}的身份登场自我介绍
+2. **第2格 [盈利能力]**: 展示营收、毛利率、净利率等数据
+3. **第3格 [资产负债]**: 展示资产负债率、流动比率等
+4. **第4格 [现金流]**: 展示经营现金流、自由现金流等
+5. **第5格 [盈利质量]**: 展示盈利可持续性分析
+6. **第6格 [风险评估]**: 展示主要风险和警示
+7. **第7格 [业务洞察]**: 展示竞争优势和行业地位
+8. **第8格 [投资结论]**: 综合评分和投资建议，附"AI生成，仅供参考"
+
+### imagePrompt要求（英文）
+每个面板的imagePrompt必须包含：
+1. 角色外观描述（参考：${character.visualStyle}）
+2. 场景和背景描述
+3. 角色动作和表情
+4. 必须嵌入图像中的文字（TEXT IN IMAGE部分）
+5. 配色方案（参考：${character.colorPalette.join(', ')}）
+
+## 输出格式（JSON）
+{
+  "title": "漫画标题（如：哪吒带你看{公司名}财报）",
+  "theme": "主题概述",
+  "mainCharacter": {
+    "name": "${character.displayName}",
+    "description": "${character.description}",
+    "personality": "${character.personality}"
+  },
+  "panels": [
+    {
+      "panelNumber": 1,
+      "scene": "场景描述",
+      "action": "角色动作（要符合${character.name}的性格）",
+      "dialogue": "对话框文字（中文，符合角色说话风格）",
+      "dataLabels": ["数据标签1", "数据标签2"],
+      "caption": "标题或说明文字",
+      "warningText": "风险提示（如有）",
+      "visualMetaphor": "视觉隐喻描述",
+      "imagePrompt": "英文图片生成提示词，必须包含角色特征和TEXT IN IMAGE部分",
+      "mood": "积极/中性/谨慎"
+    }
+  ],
+  "financialHighlights": ["财务亮点1", "财务亮点2"],
+  "investmentMessage": "核心投资建议"
+}
+
+请确保对话和表演符合${character.name}的性格特点！`;
+
+    try {
+      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'gemini-2.5-flash',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.8,
+          max_tokens: 8192,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('Script generation API error:', response.status, errorText);
+        return null;
+      }
+      
+      const result = await response.json() as {
+        choices: Array<{ message: { content: string } }>;
+      };
+      
+      const content = result.choices[0]?.message?.content;
+      if (!content) return null;
+      
+      // 解析JSON
+      const jsonMatch = content.match(/```json\s*([\s\S]*?)\s*```/) || 
+                       content.match(/```\s*([\s\S]*?)\s*```/);
+      const jsonStr = jsonMatch ? jsonMatch[1] : content;
+      
+      try {
+        return JSON.parse(jsonStr.trim());
+      } catch (parseError) {
+        console.error('Failed to parse comic script JSON:', parseError);
+        const fixedJson = jsonStr
+          .replace(/,\s*}/g, '}')
+          .replace(/,\s*]/g, ']')
+          .trim();
+        return JSON.parse(fixedJson);
+      }
+    } catch (error) {
+      console.error('Generate script with character error:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 使用IP角色构建图片提示词
+   */
+  private buildIPCharacterPrompt(
+    panel: ComicScript['panels'][0],
+    character: IPCharacter
+  ): string {
+    const dialogue = panel.dialogue || '';
+    const caption = panel.caption || '';
+    const dataLabels = (panel as unknown as { dataLabels?: string[] }).dataLabels || [];
+    const warningText = (panel as unknown as { warningText?: string }).warningText || '';
+    
+    // 构建文字嵌入指令
+    const textInstructions = [];
+    if (dialogue) {
+      textInstructions.push(`Speech bubble text: "${dialogue}"`);
+    }
+    if (dataLabels.length > 0) {
+      textInstructions.push(`Data labels: ${dataLabels.map(d => `"${d}"`).join(', ')}`);
+    }
+    if (caption) {
+      textInstructions.push(`Title text: "${caption}"`);
+    }
+    if (warningText) {
+      textInstructions.push(`Warning label: "${warningText}"`);
+    }
+    
+    return `Create a cute cartoon comic panel featuring the character from Chinese animation "${character.source}":
+
+=== CHARACTER ===
+${character.visualStyle}
+Current action: ${panel.action}
+Expression/Mood: ${panel.mood}
+
+=== SCENE ===
+${panel.scene}
+Visual metaphor: ${panel.visualMetaphor || 'financial data visualization'}
+
+=== TEXT IN IMAGE (CRITICAL - ALL TEXT MUST BE VISIBLE) ===
+${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant financial data labels'}
+
+=== STYLE REQUIREMENTS ===
+- Cute chibi cartoon style matching Chinese animated movie aesthetic
+- Color palette: ${character.colorPalette.join(', ')}
+- Soft pastel gradient background
+- Clean modern infographic elements
+- Speech bubbles with rounded corners for dialogue
+- Data displayed in colorful info boxes
+- High quality 4K digital illustration
+- ALL CHINESE TEXT MUST BE CLEARLY RENDERED AND READABLE
+
+=== COMPOSITION ===
+- Character on one side, data/charts on the other
+- Balanced layout suitable for vertical scroll reading
+- Panel height optimized for mobile viewing`;
+  }
+
+  /**
+   * 生成长图文漫画HTML（适合微信公众号）
+   */
+  private generateScrollComicHtml(comic: ComicData, companyName: string): string {
+    const panelHeight = 600; // 每格高度
+    const totalHeight = comic.panels.length * panelHeight;
+    
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${comic.title || companyName + '财报漫画'}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+    }
+    .comic-container {
+      max-width: 750px;
+      margin: 0 auto;
+      background: #fff;
+      box-shadow: 0 0 30px rgba(0,0,0,0.2);
+    }
+    .comic-header {
+      background: linear-gradient(135deg, #E53935 0%, #FF7043 100%);
+      color: white;
+      padding: 40px 20px;
+      text-align: center;
+    }
+    .comic-header h1 {
+      font-size: 28px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+    }
+    .comic-header .subtitle {
+      font-size: 16px;
+      opacity: 0.9;
+    }
+    .comic-header .character-intro {
+      margin-top: 15px;
+      padding: 15px;
+      background: rgba(255,255,255,0.2);
+      border-radius: 10px;
+      font-size: 14px;
+    }
+    .comic-panel {
+      position: relative;
+      width: 100%;
+      min-height: ${panelHeight}px;
+      border-bottom: 3px solid #f0f0f0;
+      overflow: hidden;
+    }
+    .comic-panel:last-child {
+      border-bottom: none;
+    }
+    .panel-number {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, #E53935 0%, #FF7043 100%);
+      color: white;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 18px;
+      z-index: 10;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    }
+    .panel-image {
+      width: 100%;
+      height: 450px;
+      object-fit: contain;
+      background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+    }
+    .panel-content {
+      padding: 20px;
+      background: #fff;
+    }
+    .panel-caption {
+      font-size: 18px;
+      font-weight: bold;
+      color: #333;
+      margin-bottom: 10px;
+      padding-left: 15px;
+      border-left: 4px solid #E53935;
+    }
+    .panel-dialogue {
+      background: linear-gradient(135deg, #FFF9C4 0%, #FFECB3 100%);
+      padding: 15px 20px;
+      border-radius: 15px;
+      margin-bottom: 10px;
+      font-size: 16px;
+      color: #333;
+      position: relative;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .panel-dialogue::before {
+      content: '"';
+      font-size: 40px;
+      color: #E53935;
+      position: absolute;
+      top: -5px;
+      left: 10px;
+      font-family: serif;
+    }
+    .panel-scene {
+      font-size: 14px;
+      color: #666;
+      font-style: italic;
+    }
+    .comic-footer {
+      background: linear-gradient(135deg, #37474F 0%, #263238 100%);
+      color: white;
+      padding: 30px 20px;
+      text-align: center;
+    }
+    .comic-footer .summary {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 15px;
+      padding: 15px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 10px;
+    }
+    .comic-footer .highlights {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .comic-footer .highlight-tag {
+      background: rgba(255,255,255,0.2);
+      padding: 8px 15px;
+      border-radius: 20px;
+      font-size: 14px;
+    }
+    .comic-footer .disclaimer {
+      font-size: 12px;
+      color: rgba(255,255,255,0.7);
+      margin-top: 20px;
+      padding-top: 15px;
+      border-top: 1px solid rgba(255,255,255,0.2);
+    }
+    .character-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255,255,255,0.15);
+      padding: 8px 15px;
+      border-radius: 20px;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="comic-container">
+    <div class="comic-header">
+      <h1>${comic.title || companyName + '财报漫画解读'}</h1>
+      <div class="subtitle">AI财报分析 · 趣味漫画呈现</div>
+      ${comic.mainCharacter ? `
+      <div class="character-intro">
+        <div class="character-badge">
+          <span>🎭</span>
+          <span>本期角色：${comic.mainCharacter.name}</span>
+        </div>
+        <div style="margin-top: 10px; font-size: 13px;">${comic.mainCharacter.description}</div>
+      </div>
+      ` : ''}
+    </div>
+    
+    ${comic.panels.map((panel, index) => `
+    <div class="comic-panel">
+      <div class="panel-number">${index + 1}</div>
+      <img class="panel-image" src="${panel.imageUrl}" alt="Panel ${index + 1}" onerror="this.src='https://via.placeholder.com/750x450/f5f5f5/999?text=Panel+${index + 1}'">
+      <div class="panel-content">
+        ${panel.caption ? `<div class="panel-caption">${panel.caption}</div>` : ''}
+        ${panel.dialogue ? `<div class="panel-dialogue">${panel.dialogue}</div>` : ''}
+        ${panel.scene ? `<div class="panel-scene">${panel.scene}</div>` : ''}
+      </div>
+    </div>
+    `).join('')}
+    
+    <div class="comic-footer">
+      ${comic.summary ? `<div class="summary">💡 ${comic.summary}</div>` : ''}
+      ${comic.financialHighlights && comic.financialHighlights.length > 0 ? `
+      <div class="highlights">
+        ${comic.financialHighlights.map(h => `<span class="highlight-tag">📊 ${h}</span>`).join('')}
+      </div>
+      ` : ''}
+      <div class="disclaimer">
+        ⚠️ AI生成内容，仅供参考，不构成投资建议<br>
+        数据来源：公开财报 | 生成时间：${new Date().toLocaleDateString('zh-CN')}
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
   }
   
   /**

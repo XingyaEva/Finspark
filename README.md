@@ -85,11 +85,15 @@ Financial Analysis Orchestrator
 - [x] 关键要点总结
 
 ### AI 漫画生成
-- [x] 漫画脚本生成（GPT-4o）
-- [x] 漫画面板图片生成（DALL-E 3）
+- [x] 漫画脚本生成（Gemini 2.5 Flash）
+- [x] 漫画面板图片生成（Gemini 3 Pro Image Preview）
 - [x] 文字版漫画备选方案
 - [x] 多种漫画风格（modern/classic/minimal）
 - [x] 漫画数据持久化
+- [x] **IP角色系统** - 支持自定义IP角色演绎财报
+- [x] **多角色集** - 哪吒电影角色(6个) + 商业经典角色(4个)
+- [x] **长图文格式** - 支持微信公众号长图文输出
+- [x] **数据库记录IP角色** - 漫画报告关联使用的角色信息
 
 ### 前端页面
 - [x] 首页（黑金风格，股票搜索，热门企业）
@@ -148,9 +152,17 @@ Financial Analysis Orchestrator
 | `/api/reports/:id` | GET | 获取报告详情 |
 | `/api/reports/:id` | DELETE | 删除报告 |
 | `/api/reports/:id/pdf` | GET | 导出 PDF |
-| `/api/reports/:id/comic` | POST | 生成漫画 |
+| `/api/reports/:id/comic` | POST | 生成漫画（支持IP角色参数） |
 | `/api/reports/:id/comic` | GET | 获取漫画 |
 | `/api/reports/:id/comic-text` | POST | 生成文字漫画 |
+
+### IP角色系统
+| 接口 | 方法 | 描述 |
+|------|------|------|
+| `/api/characters/sets` | GET | 获取所有角色集列表 |
+| `/api/characters/default` | GET | 获取默认角色（哪吒） |
+| `/api/characters/recommend` | GET | 根据行业推荐角色 |
+| `/api/characters/:setId/:characterId` | GET | 获取指定角色详情 |
 
 ### 系统相关
 | 接口 | 方法 | 描述 |
@@ -168,8 +180,15 @@ Financial Analysis Orchestrator
 | `users` | 用户数据 |
 | `analysis_reports` | 分析报告 |
 | `user_favorites` | 用户收藏 |
-| `comic_reports` | 漫画数据 |
+| `comic_reports` | 漫画数据（含 IP 角色字段） |
 | `user_sessions` | 用户会话/刷新令牌 |
+
+### comic_reports 表字段
+| 字段 | 类型 | 描述 |
+|------|------|------|
+| `character_set_id` | TEXT | IP角色集ID (nezha-movie/business-classic) |
+| `main_character_id` | TEXT | 主角色ID (nezha/aobing/finance-butler等) |
+| `output_format` | TEXT | 输出格式 (grid/vertical-scroll) |
 
 ## 本地开发
 
@@ -236,13 +255,15 @@ webapp/
 │   │   ├── auth.ts          # 用户认证
 │   │   ├── favorites.ts     # 收藏服务
 │   │   ├── reports.ts       # 报告服务
-│   │   ├── comic.ts         # 漫画生成
+│   │   ├── comic.ts         # 漫画生成服务
+│   │   ├── characters.ts    # IP角色服务
 │   │   └── pdf.ts           # PDF 导出
 │   ├── routes/              # API路由
 │   │   ├── api.ts           # 主API路由
 │   │   ├── auth.ts          # 认证路由
 │   │   ├── favorites.ts     # 收藏路由
-│   │   └── reports.ts       # 报告路由
+│   │   ├── reports.ts       # 报告路由
+│   │   └── characters.ts    # IP角色路由
 │   ├── middleware/          # 中间件
 │   │   └── auth.ts          # 认证中间件
 │   ├── types/               # TypeScript类型
@@ -250,11 +271,47 @@ webapp/
 │   └── index.tsx            # 主入口+前端页面
 ├── migrations/              # D1 数据库迁移
 │   ├── 0001_stock_tables.sql
-│   └── 0002_user_features.sql
+│   ├── 0002_user_features.sql
+│   ├── 0003_search_optimization.sql
+│   └── 0004_comic_ip_character.sql
 ├── seed.sql                 # 股票初始数据
 ├── ecosystem.config.cjs     # PM2配置
 ├── wrangler.jsonc           # Cloudflare配置
 └── package.json
+```
+
+## IP角色系统
+
+### 支持的角色集
+
+#### 哪吒电影角色 (nezha-movie)
+| 角色ID | 名称 | 适合行业 |
+|--------|------|----------|
+| nezha | 小哪吒 | 科技/互联网/新能源/创业公司 |
+| aobing | 敖丙 | 金融/银行/保险/证券 |
+| taiyi | 太乙真人 | 食品饮料/消费/零售 |
+| shen-gongbao | 申公豹 | 房地产/建筑/材料 |
+| li-jing | 李靖 | 制造业/重工/工业 |
+| yin-shi | 殷夫人 | 医疗/美容/健康 |
+
+#### 商业经典角色 (business-classic)
+| 角色ID | 名称 | 适合行业 |
+|--------|------|----------|
+| finance-butler | 金币先生 | 银行/金融/保险 |
+| tech-robot | 科技小智 | 科技/AI/互联网 |
+| wine-master | 酒仙翁 | 白酒/饮料/食品 |
+| medicine-doc | 药丸博士 | 医疗/制药/生物 |
+
+### 生成漫画API参数
+
+```json
+POST /api/reports/:id/comic
+{
+  "characterSetId": "nezha-movie",    // 角色集ID
+  "mainCharacterId": "nezha",          // 主角色ID
+  "outputFormat": "grid",              // 输出格式: grid(网格) / vertical-scroll(长图文)
+  "forceRegenerate": false             // 是否强制重新生成
+}
 ```
 
 ## 待优化事项
@@ -263,10 +320,11 @@ webapp/
 - [ ] 用户订阅等级功能
 - [ ] 分析结果缓存策略优化
 - [ ] 更多漫画风格支持
+- [ ] 自定义IP角色上传功能
 
 ## 许可证
 
 MIT License
 
 ---
-*最后更新: 2024-12-14*
+*最后更新: 2025-12-21*

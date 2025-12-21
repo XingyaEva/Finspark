@@ -4,6 +4,7 @@ import api from './routes/api';
 import auth from './routes/auth';
 import favorites from './routes/favorites';
 import reports from './routes/reports';
+import characters from './routes/characters';
 import type { Bindings } from './types';
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -16,6 +17,7 @@ app.route('/api', api);
 app.route('/api/auth', auth);
 app.route('/api/favorites', favorites);
 app.route('/api/reports', reports);
+app.route('/api/characters', characters);
 
 // ============ 首页 ============
 app.get('/', (c) => {
@@ -734,7 +736,7 @@ app.get('/analysis', (c) => {
                             </div>
                         </div>
                     </div>
-                    <button id="generateComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center">
+                    <button id="generateComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center" onclick="showComicConfigModal()">
                         <i class="fas fa-palette mr-2"></i>生成漫画解读版
                     </button>
                     <button id="viewComicBtn" class="btn-outline px-6 py-3 rounded-lg flex items-center hidden">
@@ -1093,11 +1095,114 @@ app.get('/analysis', (c) => {
         </div>
     </main>
 
+    <!-- 漫画IP角色选择弹窗 -->
+    <div id="comicConfigModal" class="modal">
+        <div class="card rounded-xl p-6 max-w-2xl mx-4">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold gold-gradient">
+                    <i class="fas fa-palette mr-2"></i>漫画解读版配置
+                </h3>
+                <button onclick="hideComicConfigModal()" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+            </div>
+            
+            <!-- IP角色选择 -->
+            <div class="mb-6">
+                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-user-circle mr-2"></i>选择演绎角色</h4>
+                <div id="characterSetList" class="space-y-4">
+                    <!-- 哪吒电影角色集 -->
+                    <div class="border border-yellow-600/50 rounded-lg p-4 bg-yellow-900/10">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center">
+                                <span class="text-yellow-400 font-bold">🏆 哪吒之魔童降世</span>
+                                <span class="ml-2 px-2 py-0.5 bg-yellow-600 text-xs text-black rounded">默认推荐</span>
+                            </div>
+                        </div>
+                        <div id="nezhaCharacters" class="grid grid-cols-3 md:grid-cols-6 gap-2">
+                            <div class="character-option selected cursor-pointer p-2 rounded-lg border-2 border-red-500 bg-red-900/20 text-center" data-set="nezha-movie" data-char="nezha">
+                                <div class="text-2xl mb-1">🔥</div>
+                                <div class="text-xs text-red-300 font-semibold">哪吒</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-blue-400 text-center" data-set="nezha-movie" data-char="aobing">
+                                <div class="text-2xl mb-1">🐉</div>
+                                <div class="text-xs text-blue-300">敖丙</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-amber-400 text-center" data-set="nezha-movie" data-char="taiyi">
+                                <div class="text-2xl mb-1">🐷</div>
+                                <div class="text-xs text-amber-300">太乙真人</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-purple-400 text-center" data-set="nezha-movie" data-char="shen-gongbao">
+                                <div class="text-2xl mb-1">🐆</div>
+                                <div class="text-xs text-purple-300">申公豹</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-amber-400 text-center" data-set="nezha-movie" data-char="li-jing">
+                                <div class="text-2xl mb-1">⚔️</div>
+                                <div class="text-xs text-amber-200">李靖</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-pink-400 text-center" data-set="nezha-movie" data-char="yin-shi">
+                                <div class="text-2xl mb-1">🌸</div>
+                                <div class="text-xs text-pink-300">殷夫人</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 商业经典角色集 -->
+                    <div class="border border-gray-600 rounded-lg p-4 bg-gray-800/30">
+                        <div class="flex items-center mb-3">
+                            <span class="text-blue-400 font-bold">💼 商业经典角色</span>
+                        </div>
+                        <div id="businessCharacters" class="grid grid-cols-4 gap-2">
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-yellow-400 text-center" data-set="business-classic" data-char="finance-butler">
+                                <div class="text-2xl mb-1">🪙</div>
+                                <div class="text-xs text-yellow-300">金币先生</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-cyan-400 text-center" data-set="business-classic" data-char="tech-robot">
+                                <div class="text-2xl mb-1">🤖</div>
+                                <div class="text-xs text-cyan-300">科技小智</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-red-400 text-center" data-set="business-classic" data-char="wine-master">
+                                <div class="text-2xl mb-1">🍶</div>
+                                <div class="text-xs text-red-300">酒仙翁</div>
+                            </div>
+                            <div class="character-option cursor-pointer p-2 rounded-lg border border-gray-600 hover:border-green-400 text-center" data-set="business-classic" data-char="medicine-doc">
+                                <div class="text-2xl mb-1">💊</div>
+                                <div class="text-xs text-green-300">药丸博士</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 输出格式选择 -->
+            <div class="mb-6">
+                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-file-image mr-2"></i>输出格式</h4>
+                <div class="flex gap-4">
+                    <label class="flex items-center cursor-pointer">
+                        <input type="radio" name="outputFormat" value="grid" checked class="mr-2 accent-yellow-500">
+                        <span class="text-gray-300">🖼️ 网格布局（适合网页展示）</span>
+                    </label>
+                    <label class="flex items-center cursor-pointer">
+                        <input type="radio" name="outputFormat" value="vertical-scroll" class="mr-2 accent-yellow-500">
+                        <span class="text-gray-300">📜 长图文（适合微信公众号）</span>
+                    </label>
+                </div>
+            </div>
+            
+            <!-- 生成按钮 -->
+            <div class="flex gap-4 justify-end">
+                <button onclick="hideComicConfigModal()" class="btn-outline px-6 py-2 rounded-lg">取消</button>
+                <button onclick="startGenerateComic()" class="btn-gold px-6 py-2 rounded-lg">
+                    <i class="fas fa-magic mr-2"></i>开始生成
+                </button>
+            </div>
+        </div>
+    </div>
+    
     <!-- 漫画生成中弹窗 -->
     <div id="comicModal" class="modal">
         <div class="card rounded-xl p-8 max-w-md mx-4 text-center">
             <div class="loading-spinner mx-auto mb-4"></div>
             <h3 class="text-lg font-semibold gold-text mb-2">漫画解读版生成中</h3>
+            <p id="comicModalCharacter" class="text-yellow-400 text-sm mb-2"></p>
             <p class="text-gray-400 text-sm">正在将财报分析转化为8页专业漫画...</p>
             <p class="text-gray-500 text-xs mt-2">首次生成需要 2-3 分钟，后续用户可秒级查看</p>
         </div>
@@ -1116,6 +1221,25 @@ app.get('/analysis', (c) => {
         // 全局状态
         let currentReportId = null;
         let currentReport = null;
+        
+        // 漫画配置状态
+        let selectedCharacterSet = 'nezha-movie';
+        let selectedCharacterId = 'nezha';
+        let selectedOutputFormat = 'grid';
+        
+        // 角色名称映射
+        const characterNames = {
+            'nezha': '哪吒',
+            'aobing': '敖丙',
+            'taiyi': '太乙真人',
+            'shen-gongbao': '申公豹',
+            'li-jing': '李靖',
+            'yin-shi': '殷夫人',
+            'finance-butler': '金币先生',
+            'tech-robot': '科技小智',
+            'wine-master': '酒仙翁',
+            'medicine-doc': '药丸博士'
+        };
         
         // 显示公司信息
         document.getElementById('companyName').textContent = name || code;
@@ -2841,7 +2965,48 @@ app.get('/analysis', (c) => {
             }
         });
         
-        // 生成漫画 - 优先检查预生成缓存，否则实时生成
+        // 显示漫画配置弹窗
+        function showComicConfigModal() {
+            if (!currentReportId) {
+                alert('请等待分析完成');
+                return;
+            }
+            document.getElementById('comicConfigModal').classList.add('active');
+            
+            // 绑定角色选择事件
+            document.querySelectorAll('.character-option').forEach(option => {
+                option.addEventListener('click', () => {
+                    // 移除其他选中状态
+                    document.querySelectorAll('.character-option').forEach(opt => {
+                        opt.classList.remove('selected', 'border-red-500', 'border-blue-500', 'border-yellow-500');
+                        opt.classList.add('border-gray-600');
+                    });
+                    // 添加选中状态
+                    option.classList.add('selected', 'border-red-500');
+                    option.classList.remove('border-gray-600');
+                    
+                    selectedCharacterSet = option.dataset.set;
+                    selectedCharacterId = option.dataset.char;
+                    console.log('[Comic Config] Selected:', selectedCharacterSet, selectedCharacterId);
+                });
+            });
+        }
+        
+        function hideComicConfigModal() {
+            document.getElementById('comicConfigModal').classList.remove('active');
+        }
+        
+        // 开始生成漫画（从配置弹窗触发）
+        async function startGenerateComic() {
+            // 获取输出格式
+            const formatRadio = document.querySelector('input[name="outputFormat"]:checked');
+            selectedOutputFormat = formatRadio ? formatRadio.value : 'grid';
+            
+            hideComicConfigModal();
+            await generateComic();
+        }
+        
+        // 生成漫画 - 支持IP角色选择和长图文格式
         async function generateComic() {
             if (!currentReportId) {
                 alert('请等待分析完成');
@@ -2851,6 +3016,12 @@ app.get('/analysis', (c) => {
             // 显示加载弹窗
             const modal = document.getElementById('comicModal');
             modal.classList.add('active');
+            
+            // 显示选中的角色
+            const characterNameEl = document.getElementById('comicModalCharacter');
+            const charName = characterNames[selectedCharacterId] || selectedCharacterId;
+            characterNameEl.textContent = \`角色: \${charName}\`;
+            
             modal.querySelector('p:last-child').textContent = '正在检查漫画缓存...';
             
             try {
@@ -2868,7 +3039,8 @@ app.get('/analysis', (c) => {
                 
                 // 2. 没有缓存，实时生成
                 console.log('[Comic] No cache, generating in real-time...');
-                modal.querySelector('p:last-child').textContent = '首次生成8页漫画解读版，预计需要 2-3 分钟...';
+                console.log('[Comic] Config:', { characterSet: selectedCharacterSet, character: selectedCharacterId, format: selectedOutputFormat });
+                modal.querySelector('p:last-child').textContent = \`\${charName}正在为您绘制8页漫画解读版，预计需要 2-3 分钟...\`;
                 
                 const headers = {
                     'Content-Type': 'application/json',
@@ -2878,7 +3050,13 @@ app.get('/analysis', (c) => {
                 const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify({ style: 'business' })
+                    body: JSON.stringify({
+                        style: selectedCharacterSet === 'nezha-movie' ? 'nezha' : 'business',
+                        characterSetId: selectedCharacterSet,
+                        mainCharacterId: selectedCharacterId,
+                        outputFormat: selectedOutputFormat,
+                        forceRegenerate: false
+                    })
                 });
                 
                 const data = await response.json();
@@ -2888,6 +3066,11 @@ app.get('/analysis', (c) => {
                 if (data.success) {
                     displayComic(data.comic);
                     console.log('[Comic] Generated with', data.comic.panels?.length || 0, 'panels');
+                    
+                    // 如果是长图文格式且有HTML，显示长图文预览
+                    if (selectedOutputFormat === 'vertical-scroll' && data.scrollHtml) {
+                        showScrollComicPreview(data.scrollHtml);
+                    }
                 } else {
                     console.log('[Comic] Generation failed, trying text version:', data.error);
                     generateComicText();
@@ -2897,6 +3080,53 @@ app.get('/analysis', (c) => {
                 document.getElementById('comicModal').classList.remove('active');
                 generateComicText();
             }
+        }
+        
+        // 显示长图文预览
+        function showScrollComicPreview(htmlContent) {
+            // 创建预览弹窗
+            const previewModal = document.createElement('div');
+            previewModal.id = 'scrollComicPreview';
+            previewModal.className = 'modal active';
+            previewModal.innerHTML = \`
+                <div class="card rounded-xl p-4 max-w-4xl mx-4 max-h-[90vh] overflow-hidden flex flex-col">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-lg font-bold gold-text">长图文预览（适合微信公众号）</h3>
+                        <div class="flex gap-2">
+                            <button onclick="downloadScrollComic()" class="btn-gold px-4 py-2 rounded-lg text-sm">
+                                <i class="fas fa-download mr-1"></i>下载HTML
+                            </button>
+                            <button onclick="closeScrollComicPreview()" class="text-gray-400 hover:text-white px-2">
+                                <i class="fas fa-times text-xl"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="overflow-auto flex-1 bg-white rounded-lg">
+                        <iframe id="scrollComicFrame" class="w-full h-full min-h-[600px]" srcdoc="\${htmlContent.replace(/"/g, '&quot;')}"></iframe>
+                    </div>
+                </div>
+            \`;
+            document.body.appendChild(previewModal);
+            
+            // 保存HTML内容供下载
+            window.currentScrollComicHtml = htmlContent;
+        }
+        
+        function closeScrollComicPreview() {
+            const preview = document.getElementById('scrollComicPreview');
+            if (preview) preview.remove();
+        }
+        
+        function downloadScrollComic() {
+            if (!window.currentScrollComicHtml) return;
+            
+            const blob = new Blob([window.currentScrollComicHtml], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = \`\${name || code}_财报漫画_长图文.html\`;
+            a.click();
+            URL.revokeObjectURL(url);
         }
         
         // 生成文字版漫画
@@ -3164,7 +3394,7 @@ app.get('/analysis', (c) => {
             document.getElementById('pdfDropdownMenu').classList.add('hidden');
             exportPDF(true);
         });
-        document.getElementById('generateComicBtn').addEventListener('click', generateComic);
+        document.getElementById('generateComicBtn').addEventListener('click', showComicConfigModal);
         document.getElementById('viewComicBtn').addEventListener('click', () => {
             document.getElementById('comicSection').scrollIntoView({ behavior: 'smooth' });
         });

@@ -426,6 +426,49 @@ export interface AnalysisProgress {
   percentage: number;
 }
 
+// ============ IP角色系统 ============
+// IP角色定义
+export interface IPCharacter {
+  id: string;                     // 角色唯一标识
+  name: string;                   // 角色名称
+  displayName: string;            // 显示名称
+  description: string;            // 角色描述（用于图片生成）
+  personality: string;            // 性格特点
+  visualStyle: string;            // 视觉风格描述（英文，用于图片prompt）
+  colorPalette: string[];         // 配色方案
+  catchphrase?: string;           // 标志性台词
+  source: string;                 // 来源（如：哪吒之魔童降世）
+  suitableFor?: string[];         // 适合的行业类型
+}
+
+// IP角色集合
+export interface IPCharacterSet {
+  id: string;                     // 角色集ID
+  name: string;                   // 角色集名称
+  description: string;            // 描述
+  source: string;                 // 来源
+  characters: IPCharacter[];      // 角色列表
+  defaultCharacterId: string;     // 默认主角ID
+}
+
+// 漫画生成配置 - 增强版
+export interface ComicGenerationOptions {
+  style?: 'business' | 'modern' | 'classic' | 'nezha' | 'custom';
+  characterSetId?: string;        // IP角色集ID
+  mainCharacterId?: string;       // 主角ID
+  customCharacter?: IPCharacter;  // 自定义角色
+  panelCount?: number;            // 面板数量
+  outputFormat?: 'grid' | 'vertical-scroll';  // 输出格式：网格/长图滚动
+}
+
+// 长图文漫画数据
+export interface ScrollComicData extends ComicData {
+  outputFormat: 'vertical-scroll';
+  totalHeight?: number;           // 总高度（像素）
+  panelHeight?: number;           // 每格高度
+  htmlContent?: string;           // 渲染后的HTML内容
+}
+
 // ============ Cloudflare Bindings ============
 export interface Bindings {
   DB: D1Database;
