@@ -2641,17 +2641,72 @@ app.get('/analysis', (c) => {
             const insight = report.businessInsightResult || {};
             const summary = insight.summary || {};
             const structure = insight.businessStructureAnalysis || {};
-            const revenueBreakdown = structure.revenueBreakdown || {};
+            let revenueBreakdown = structure.revenueBreakdown || {};
             
-            // 尝试解析 rawResult（如果summary为空）
+            // 尝试解析 rawResult（如果summary为空或不完整）
             let parsedData = summary;
-            if (!summary.oneSentence && insight.rawResult) {
+            let parsedStructure = structure;
+            if ((!summary.oneSentence || !summary.coreBusinessContribution) && insight.rawResult) {
                 try {
                     let raw = insight.rawResult;
-                    if (raw.startsWith('\`\`\`json')) raw = raw.slice(7);
-                    if (raw.endsWith('\`\`\`')) raw = raw.slice(0, -3);
-                    const parsed = JSON.parse(raw);
-                    parsedData = parsed.summary || parsed;
+                    // 处理 markdown 代码块格式
+                    if (raw.startsWith('\`\`\`json')) {
+                        raw = raw.slice(7);
+                    } else if (raw.startsWith('\`\`\`')) {
+                        raw = raw.slice(3);
+                    }
+                    raw = raw.trim();
+                    if (raw.endsWith('\`\`\`')) {
+                        raw = raw.slice(0, -3);
+                    }
+                    
+                    // 尝试完整解析
+                    try {
+                        const parsed = JSON.parse(raw);
+                        parsedData = parsed.summary || parsed;
+                        parsedStructure = parsed.businessStructureAnalysis || parsedStructure;
+                        revenueBreakdown = parsedStructure.revenueBreakdown || revenueBreakdown;
+                    } catch (parseErr) {
+                        // JSON被截断，尝试提取可用数据
+                        console.log('JSON truncated, extracting available data...');
+                        
+                        // 提取 summary 部分
+                        const summaryMatch = raw.match(/"summary"\s*:\s*\{([^}]+)\}/);
+                        if (summaryMatch) {
+                            try {
+                                const summaryJson = '{' + summaryMatch[1] + '}';
+                                const extractedSummary = JSON.parse(summaryJson);
+                                parsedData = { ...parsedData, ...extractedSummary };
+                            } catch (e) {
+                                // 逐个字段提取
+                                const businessTrendMatch = raw.match(/"businessTrend"\s*:\s*"([^"]+)"/);
+                                const industryPositionMatch = raw.match(/"industryPosition"\s*:\s*"([^"]+)"/);
+                                const competitiveAdvantageMatch = raw.match(/"competitiveAdvantage"\s*:\s*"([^"]+)"/);
+                                const growthDriverMatch = raw.match(/"growthDriver"\s*:\s*"([^"]+)"/);
+                                const oneSentenceMatch = raw.match(/"oneSentence"\s*:\s*"([^"]+)"/);
+                                const coreBusinessContributionMatch = raw.match(/"coreBusinessContribution"\s*:\s*"([^"]+)"/);
+                                
+                                if (businessTrendMatch) parsedData.businessTrend = businessTrendMatch[1];
+                                if (industryPositionMatch) parsedData.industryPosition = industryPositionMatch[1];
+                                if (competitiveAdvantageMatch) parsedData.competitiveAdvantage = competitiveAdvantageMatch[1];
+                                if (growthDriverMatch) parsedData.growthDriver = growthDriverMatch[1];
+                                if (oneSentenceMatch) parsedData.oneSentence = oneSentenceMatch[1];
+                                if (coreBusinessContributionMatch) parsedData.coreBusinessContribution = coreBusinessContributionMatch[1];
+                            }
+                        }
+                        
+                        // 提取 byProduct 部分
+                        const byProductMatch = raw.match(/"byProduct"\s*:\s*"([^"]+)"/);
+                        if (byProductMatch) {
+                            revenueBreakdown.byProduct = byProductMatch[1];
+                        }
+                        
+                        // 提取 byChannel 部分（可能被截断）
+                        const byChannelMatch = raw.match(/"byChannel"\s*:\s*"([^"]*)/);
+                        if (byChannelMatch && byChannelMatch[1].length > 50) {
+                            revenueBreakdown.byChannel = byChannelMatch[1] + '...';
+                        }
+                    }
                 } catch (e) {
                     console.log('Parse businessInsight rawResult failed:', e);
                 }
