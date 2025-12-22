@@ -2937,8 +2937,24 @@ app.get('/analysis', (c) => {
             const detailedContent = document.getElementById('financialDetailedContent');
             let detailHtml = '';
             
-            // 利润表深度分析
-            if (pDetail.revenueAnalysis || pDetail.profitabilityAnalysis) {
+            // 利润表深度分析 - 始终显示（使用pSummary数据生成指标卡片）
+            const showProfitDetail = pDetail.revenueAnalysis || pDetail.profitabilityAnalysis || pSummary.grossMargin || pSummary.netMargin;
+            if (showProfitDetail) {
+                // 从pSummary生成利润表关键指标
+                const profitKeyMetrics = [];
+                if (pSummary.grossMargin) {
+                    profitKeyMetrics.push({ name: '毛利率', value: pSummary.grossMargin, benchmark: '行业平均30-50%' });
+                }
+                if (pSummary.netMargin) {
+                    profitKeyMetrics.push({ name: '净利率', value: pSummary.netMargin, benchmark: '行业平均10-20%' });
+                }
+                if (pSummary.revenueGrowth) {
+                    profitKeyMetrics.push({ name: '营收增长率', value: pSummary.revenueGrowth, benchmark: '行业平均5-15%' });
+                }
+                if (pSummary.sustainability) {
+                    profitKeyMetrics.push({ name: '盈利可持续性', value: pSummary.sustainability, benchmark: '高为优' });
+                }
+                
                 detailHtml += \`
                 <div class="bg-green-900/10 p-4 rounded-lg border border-green-800/30">
                     <h4 class="font-semibold text-green-400 mb-3 flex items-center">
@@ -2965,21 +2981,21 @@ app.get('/analysis', (c) => {
                     </div>
                     \` : ''}
                     \${pDetail.competitivePosition ? \`
-                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-green-500">
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-green-500 mb-4">
                         <div class="text-xs text-gray-500 mb-1">竞争地位</div>
                         <p class="text-sm text-gray-300">\${pDetail.competitivePosition.industryComparison || ''}</p>
                         \${pDetail.competitivePosition.pricingPower ? \`<p class="text-xs text-green-400 mt-1">定价能力: \${pDetail.competitivePosition.pricingPower}</p>\` : ''}
                     </div>
                     \` : ''}
-                    \${profitability.keyMetrics && profitability.keyMetrics.length > 0 ? \`
-                    <div class="mt-4">
+                    \${profitKeyMetrics.length > 0 ? \`
+                    <div class="mt-4 pt-4 border-t border-gray-700">
                         <div class="text-xs text-gray-500 mb-2">关键指标对比</div>
                         <div class="grid grid-cols-2 gap-2">
-                            \${profitability.keyMetrics.slice(0, 4).map(m => \`
+                            \${profitKeyMetrics.map(m => \`
                             <div class="bg-gray-800/30 p-2 rounded text-xs">
                                 <div class="text-gray-500">\${m.name}</div>
                                 <div class="text-green-300 font-semibold">\${m.value}</div>
-                                <div class="text-gray-600">基准: \${m.benchmark || '--'}</div>
+                                <div class="text-gray-600">基准: \${m.benchmark}</div>
                             </div>
                             \`).join('')}
                         </div>
@@ -3042,8 +3058,24 @@ app.get('/analysis', (c) => {
                 \`;
             }
             
-            // 现金流量表深度分析
-            if (cDetail.operatingCashFlow || cDetail.investingCashFlow || cDetail.financingCashFlow) {
+            // 现金流量表深度分析 - 始终显示（使用cSummary数据生成指标卡片）
+            const showCashFlowDetail = cDetail.operatingCashFlow || cDetail.investingCashFlow || cDetail.financingCashFlow || cSummary.operatingCashFlow || cSummary.freeCashFlow;
+            if (showCashFlowDetail) {
+                // 从cSummary生成现金流关键指标
+                const cashFlowKeyMetrics = [];
+                if (cSummary.operatingCashFlow) {
+                    cashFlowKeyMetrics.push({ name: '经营现金流', value: cSummary.operatingCashFlow, benchmark: '充裕为优' });
+                }
+                if (cSummary.freeCashFlow) {
+                    cashFlowKeyMetrics.push({ name: '自由现金流', value: cSummary.freeCashFlow, benchmark: '充裕为优' });
+                }
+                if (cSummary.cashQuality) {
+                    cashFlowKeyMetrics.push({ name: '现金流质量', value: cSummary.cashQuality, benchmark: '优秀/良好' });
+                }
+                if (cSummary.selfFunding) {
+                    cashFlowKeyMetrics.push({ name: '自筹能力', value: cSummary.selfFunding, benchmark: '强为优' });
+                }
+                
                 detailHtml += \`
                 <div class="bg-purple-900/10 p-4 rounded-lg border border-purple-800/30">
                     <h4 class="font-semibold text-purple-400 mb-3 flex items-center">
@@ -3055,6 +3087,7 @@ app.get('/analysis', (c) => {
                             <span class="w-2 h-2 bg-purple-500 rounded-full mr-2"></span>经营活动现金流
                         </div>
                         \${cDetail.operatingCashFlow.trend ? \`<p class="text-gray-300 text-sm mb-2">\${cDetail.operatingCashFlow.trend}</p>\` : ''}
+                        \${cDetail.operatingCashFlow.profitCashRatio ? \`<p class="text-gray-400 text-sm mb-2"><strong>利润现金比:</strong> \${cDetail.operatingCashFlow.profitCashRatio}</p>\` : ''}
                         \${cDetail.operatingCashFlow.quality ? \`<p class="text-gray-400 text-sm mb-2"><strong>现金流质量:</strong> \${cDetail.operatingCashFlow.quality}</p>\` : ''}
                         \${cDetail.operatingCashFlow.sustainability ? \`<p class="text-gray-400 text-sm"><strong>可持续性:</strong> \${cDetail.operatingCashFlow.sustainability}</p>\` : ''}
                     </div>
@@ -3078,10 +3111,24 @@ app.get('/analysis', (c) => {
                     </div>
                     \` : ''}
                     \${cDetail.freeCashFlowAnalysis ? \`
-                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-purple-500">
+                    <div class="p-3 bg-gray-800/50 rounded border-l-2 border-purple-500 mb-4">
                         <div class="text-xs text-gray-500 mb-1">自由现金流分析</div>
                         <p class="text-sm text-gray-300">\${cDetail.freeCashFlowAnalysis.trend || cDetail.freeCashFlowAnalysis}</p>
                         \${cDetail.freeCashFlowAnalysis.adequacy ? \`<p class="text-xs text-purple-400 mt-1">充裕度: \${cDetail.freeCashFlowAnalysis.adequacy}</p>\` : ''}
+                    </div>
+                    \` : ''}
+                    \${cashFlowKeyMetrics.length > 0 ? \`
+                    <div class="mt-4 pt-4 border-t border-gray-700">
+                        <div class="text-xs text-gray-500 mb-2">关键指标对比</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            \${cashFlowKeyMetrics.map(m => \`
+                            <div class="bg-gray-800/30 p-2 rounded text-xs">
+                                <div class="text-gray-500">\${m.name}</div>
+                                <div class="text-purple-300 font-semibold">\${m.value}</div>
+                                <div class="text-gray-600">基准: \${m.benchmark}</div>
+                            </div>
+                            \`).join('')}
+                        </div>
                     </div>
                     \` : ''}
                 </div>
