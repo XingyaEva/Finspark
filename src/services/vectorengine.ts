@@ -68,7 +68,7 @@ export class VectorEngineService {
         model: options.model || MODELS.ANALYSIS,
         messages,
         temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxTokens ?? 8192, // 增加到8192以支持深度分析
+        max_tokens: options.maxTokens ?? 16384, // 增加到16384以确保深度分析输出完整
         top_p: options.topP ?? 1,
         stream: false,
       }),
@@ -96,7 +96,7 @@ export class VectorEngineService {
         model: options.model || MODELS.ANALYSIS,
         messages,
         temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxTokens ?? 8192,
+        max_tokens: options.maxTokens ?? 16384,
         stream: true,
       }),
     });
@@ -150,7 +150,7 @@ export class VectorEngineService {
     const response = await this.chat(messages, {
       model: MODELS.ANALYSIS,
       temperature: 0.3, // 财报分析使用较低温度确保准确性
-      maxTokens: 8192, // 增加token限制以支持深度分析
+      maxTokens: 16384, // 增加到16384确保深度分析输出完整
       ...options,
     });
 
@@ -169,7 +169,7 @@ export class VectorEngineService {
     const response = await this.chat(messages, {
       model: MODELS.ANALYSIS,
       temperature: 0.8, // 创意任务使用较高温度
-      maxTokens: 8192,
+      maxTokens: 16384,
     });
 
     return response.choices[0]?.message?.content || '';
