@@ -2587,38 +2587,167 @@ app.get('/analysis', (c) => {
                     }
                     // 尝试直接解析
                     try {
-                        return JSON.parse(raw);
+                        const parsed = JSON.parse(raw);
+                        console.log('[parseRawResult] Successfully parsed JSON');
+                        return parsed;
                     } catch (e) {
-                        // 如果解析失败，可能是被截断了，尝试提取已有的字段
-                        const summaryMatch = raw.match(/"summary"\\s*:\\s*\\{([^}]+)\\}/);
-                        if (summaryMatch) {
-                            // 提取summary中的各个字段
-                            const extractField = (text, field) => {
-                                const match = text.match(new RegExp(\`"\${field}"\\\\s*:\\\\s*"([^"]+)"\`));
-                                return match ? match[1] : null;
-                            };
-                            const summaryText = summaryMatch[1];
-                            return {
-                                summary: {
-                                    revenueGrowth: extractField(summaryText, 'revenueGrowth'),
-                                    grossMargin: extractField(summaryText, 'grossMargin'),
-                                    netMargin: extractField(summaryText, 'netMargin'),
-                                    profitTrend: extractField(summaryText, 'profitTrend'),
-                                    sustainability: extractField(summaryText, 'sustainability'),
-                                    oneSentence: extractField(summaryText, 'oneSentence'),
-                                    operatingCashFlow: extractField(summaryText, 'operatingCashFlow'),
-                                    freeCashFlow: extractField(summaryText, 'freeCashFlow'),
-                                    cashQuality: extractField(summaryText, 'cashQuality'),
-                                    selfFunding: extractField(summaryText, 'selfFunding'),
-                                    cashFlowHealth: extractField(summaryText, 'cashFlowHealth'),
-                                }
-                            };
-                        }
+                        // JSON被截断，使用高级解析
+                        console.log('[parseRawResult] JSON truncated, using advanced parsing');
+                        return parsePartialJson(raw);
                     }
                 } catch (e) {
                     console.warn('Failed to parse rawResult:', e);
                 }
             }
+            
+            return result;
+        }
+        
+        // ========== 高级JSON部分解析函数 ==========
+        function parsePartialJson(raw) {
+            const result = { summary: {}, detailedAnalysis: {} };
+            
+            // 辅助函数：提取字符串字段值
+            const extractStringField = (text, field) => {
+                // 匹配 "field": "value" 或 "field": "value with \\" escapes"
+                const regex = new RegExp(\`"\${field}"\\\\s*:\\\\s*"((?:[^"\\\\\\\\]|\\\\\\\\.)*)"\`, 's');
+                const match = text.match(regex);
+                return match ? match[1].replace(/\\\\\\\\n/g, ' ').replace(/\\\\\\\\"/g, '"') : null;
+            };
+            
+            // 辅助函数：在detailedAnalysis区域内提取嵌套对象
+            const extractNestedObjectInDetail = (text, field) => {
+                // 首先找到detailedAnalysis区域
+                const detailStart = text.indexOf('"detailedAnalysis"');
+                if (detailStart === -1) return null;
+                const detailText = text.substring(detailStart);
+                
+                // 在detailedAnalysis区域内查找目标字段
+                const startRegex = new RegExp(\`"\${field}"\\\\s*:\\\\s*\\\\{\`);
+                const startMatch = detailText.match(startRegex);
+                if (!startMatch) return null;
+                
+                const startIdx = detailText.indexOf(startMatch[0]) + startMatch[0].length - 1;
+                let braceCount = 1;
+                let endIdx = startIdx + 1;
+                let insideString = false;
+                let escapeNext = false;
+                
+                // 更智能的括号匹配，考虑字符串内的括号
+                while (braceCount > 0 && endIdx < detailText.length) {
+                    const char = detailText[endIdx];
+                    if (escapeNext) {
+                        escapeNext = false;
+                    } else if (char === '\\\\\\\\') {
+                        escapeNext = true;
+                    } else if (char === '"' && !escapeNext) {
+                        insideString = !insideString;
+                    } else if (!insideString) {
+                        if (char === '{') braceCount++;
+                        else if (char === '}') braceCount--;
+                    }
+                    endIdx++;
+                }
+                
+                let objStr = detailText.substring(startIdx, endIdx);
+                // 如果括号没闭合，尝试修复截断的字符串和括号
+                if (braceCount > 0) {
+                    // 查找最后一个未闭合的字符串
+                    const lastQuoteIdx = objStr.lastIndexOf('"');
+                    const beforeLastQuote = objStr.substring(0, lastQuoteIdx);
+                    const quoteCount = (beforeLastQuote.match(/"/g) || []).length;
+                    if (quoteCount % 2 === 0) {
+                        // 最后一个引号是开始引号，需要闭合字符串
+                        objStr = objStr + '"';
+                    }
+                    objStr += '}'.repeat(braceCount);
+                }
+                
+                try {
+                    return JSON.parse(objStr);
+                } catch (e) {
+                    // 解析失败，手动提取字段
+                    const obj = {};
+                    const fields = ['trend', 'drivers', 'quality', 'profitCashRatio', 'sustainability',
+                                   'grossMarginTrend', 'netMarginTrend', 'costControl',
+                                   'composition', 'repaymentPressure', 'financingCost', 'equityRatio',
+                                   'retainedEarnings', 'capitalEfficiency', 'efficiency',
+                                   'capexAnalysis', 'investmentStrategy', 'dividendPolicy', 'debtManagement',
+                                   'industryComparison', 'pricingPower', 'ratio', 'analysis',
+                                   'receivablesAnalysis', 'concentration', 'profitCashConsistency',
+                                   'assetLiabilityMatch', 'overallAssessment', 'adequacy'];
+                    fields.forEach(f => {
+                        const val = extractStringField(objStr, f);
+                        if (val) obj[f] = val;
+                    });
+                    return Object.keys(obj).length > 0 ? obj : null;
+                }
+            };
+            
+            // ========== 提取summary ==========
+            // 首先找到summary区域
+            const summaryStart = raw.indexOf('"summary"');
+            const detailStart = raw.indexOf('"detailedAnalysis"');
+            const summarySection = detailStart > summaryStart ? raw.substring(summaryStart, detailStart) : raw.substring(summaryStart);
+            
+            const summaryFields = [
+                'revenueGrowth', 'grossMargin', 'netMargin', 'profitTrend', 'sustainability', 'oneSentence',
+                'operatingCashFlow', 'freeCashFlow', 'cashQuality', 'selfFunding', 'cashFlowHealth',
+                'debtRatio', 'currentRatio', 'quickRatio', 'financialHealth', 'cashFlowTrend', 'cashAdequacy',
+                'overallQuality', 'cashEarningsRatio', 'cashEarningsMatch', 'revenueQuality', 'financialManipulationRisk'
+            ];
+            summaryFields.forEach(field => {
+                const val = extractStringField(summarySection, field);
+                if (val) result.summary[field] = val;
+            });
+            
+            // ========== 提取detailedAnalysis ==========
+            // 利润表分析字段
+            const revenueAnalysis = extractNestedObjectInDetail(raw, 'revenueAnalysis');
+            if (revenueAnalysis) result.detailedAnalysis.revenueAnalysis = revenueAnalysis;
+            
+            const profitabilityAnalysis = extractNestedObjectInDetail(raw, 'profitabilityAnalysis');
+            if (profitabilityAnalysis) result.detailedAnalysis.profitabilityAnalysis = profitabilityAnalysis;
+            
+            const competitivePosition = extractNestedObjectInDetail(raw, 'competitivePosition');
+            if (competitivePosition) result.detailedAnalysis.competitivePosition = competitivePosition;
+            
+            // 资产负债表分析字段
+            const assetStructure = extractNestedObjectInDetail(raw, 'assetStructure');
+            if (assetStructure) result.detailedAnalysis.assetStructure = assetStructure;
+            
+            const liabilityStructure = extractNestedObjectInDetail(raw, 'liabilityStructure');
+            if (liabilityStructure) result.detailedAnalysis.liabilityStructure = liabilityStructure;
+            
+            const capitalStructure = extractNestedObjectInDetail(raw, 'capitalStructure');
+            if (capitalStructure) result.detailedAnalysis.capitalStructure = capitalStructure;
+            
+            // 现金流量表分析字段
+            const operatingCashFlow = extractNestedObjectInDetail(raw, 'operatingCashFlow');
+            if (operatingCashFlow) result.detailedAnalysis.operatingCashFlow = operatingCashFlow;
+            
+            const investingCashFlow = extractNestedObjectInDetail(raw, 'investingCashFlow');
+            if (investingCashFlow) result.detailedAnalysis.investingCashFlow = investingCashFlow;
+            
+            const financingCashFlow = extractNestedObjectInDetail(raw, 'financingCashFlow');
+            if (financingCashFlow) result.detailedAnalysis.financingCashFlow = financingCashFlow;
+            
+            const freeCashFlowAnalysis = extractNestedObjectInDetail(raw, 'freeCashFlowAnalysis');
+            if (freeCashFlowAnalysis) result.detailedAnalysis.freeCashFlowAnalysis = freeCashFlowAnalysis;
+            
+            // 盈利质量分析字段
+            const cashEarningsAnalysis = extractNestedObjectInDetail(raw, 'cashEarningsAnalysis');
+            if (cashEarningsAnalysis) result.detailedAnalysis.cashEarningsAnalysis = cashEarningsAnalysis;
+            
+            const revenueQualityAnalysis = extractNestedObjectInDetail(raw, 'revenueQualityAnalysis');
+            if (revenueQualityAnalysis) result.detailedAnalysis.revenueQualityAnalysis = revenueQualityAnalysis;
+            
+            const threeStatementLinkage = extractNestedObjectInDetail(raw, 'threeStatementLinkage');
+            if (threeStatementLinkage) result.detailedAnalysis.threeStatementLinkage = threeStatementLinkage;
+            
+            console.log('[parsePartialJson] Extracted summary fields:', Object.keys(result.summary).length);
+            console.log('[parsePartialJson] Extracted detail fields:', Object.keys(result.detailedAnalysis).length);
+            console.log('[parsePartialJson] Detail keys:', Object.keys(result.detailedAnalysis));
             
             return result;
         }
