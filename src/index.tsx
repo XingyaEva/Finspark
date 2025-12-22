@@ -2745,9 +2745,7 @@ app.get('/analysis', (c) => {
             const threeStatementLinkage = extractNestedObjectInDetail(raw, 'threeStatementLinkage');
             if (threeStatementLinkage) result.detailedAnalysis.threeStatementLinkage = threeStatementLinkage;
             
-            console.log('[parsePartialJson] Extracted summary fields:', Object.keys(result.summary).length);
-            console.log('[parsePartialJson] Extracted detail fields:', Object.keys(result.detailedAnalysis).length);
-            console.log('[parsePartialJson] Detail keys:', Object.keys(result.detailedAnalysis));
+            console.log('[parsePartialJson] Extracted summary:', Object.keys(result.summary).length, 'detail:', Object.keys(result.detailedAnalysis).length);
             
             return result;
         }
@@ -2775,6 +2773,8 @@ app.get('/analysis', (c) => {
             const cDetail = cashFlow.detailedAnalysis || {};
             const eqSummary = earningsQuality.summary || earningsQuality;
             const eqDetail = earningsQuality.detailedAnalysis || {};
+            
+
             
             // 财报年份来源和数据来源信息
             const dataSource = report.dataSource || {};
