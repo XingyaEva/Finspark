@@ -29,6 +29,7 @@ app.get('/', (c) => {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Genspark 财报分析系统</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
@@ -47,6 +48,16 @@ app.get('/', (c) => {
         .loading-dot { animation: pulse 1.5s infinite; }
         @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
         .search-results { background: rgba(26, 26, 46, 0.95); border: 1px solid rgba(212, 175, 55, 0.3); backdrop-filter: blur(10px); }
+        /* 图表Tab样式 */
+        .chart-tab { padding: 8px 16px; cursor: pointer; border-radius: 8px; transition: all 0.3s ease; font-size: 13px; }
+        .chart-tab:hover { background: rgba(212, 175, 55, 0.1); }
+        .chart-tab.active { background: rgba(212, 175, 55, 0.2); color: #d4af37; font-weight: 600; }
+        .chart-container { height: 320px; width: 100%; }
+        .period-select { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); padding: 4px 12px; border-radius: 6px; font-size: 12px; color: #9ca3af; cursor: pointer; }
+        .period-select:hover { border-color: rgba(212, 175, 55, 0.5); }
+        .chart-legend { display: flex; align-items: center; gap: 16px; font-size: 12px; color: #9ca3af; }
+        .chart-legend-item { display: flex; align-items: center; gap: 4px; }
+        .chart-legend-dot { width: 10px; height: 10px; border-radius: 2px; }
         .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 100; }
         .modal.active { display: flex; align-items: center; justify-content: center; }
         .modal-content { background: linear-gradient(135deg, #1a1a2e 0%, #2a2a4e 100%); border: 1px solid rgba(212, 175, 55, 0.3); }
@@ -600,6 +611,7 @@ app.get('/analysis', (c) => {
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
         body { font-family: 'Noto Sans SC', sans-serif; background: #0a0a0a; min-height: 100vh; }
@@ -628,6 +640,16 @@ app.get('/analysis', (c) => {
         .layout-option.selected { border-width: 2px; }
         .loading-spinner { border: 3px solid rgba(212, 175, 55, 0.2); border-top-color: #d4af37; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
+        /* 图表Tab样式 */
+        .chart-tab { padding: 8px 16px; cursor: pointer; border-radius: 8px; transition: all 0.3s ease; font-size: 13px; }
+        .chart-tab:hover { background: rgba(212, 175, 55, 0.1); }
+        .chart-tab.active { background: rgba(212, 175, 55, 0.2); color: #d4af37; font-weight: 600; }
+        .chart-container { height: 320px; width: 100%; }
+        .period-select { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); padding: 4px 12px; border-radius: 6px; font-size: 12px; color: #9ca3af; cursor: pointer; }
+        .period-select:hover { border-color: rgba(212, 175, 55, 0.5); }
+        .chart-legend { display: flex; align-items: center; gap: 16px; font-size: 12px; color: #9ca3af; }
+        .chart-legend-item { display: flex; align-items: center; gap: 4px; }
+        .chart-legend-dot { width: 10px; height: 10px; border-radius: 2px; }
     </style>
 </head>
 <body class="text-white">
@@ -880,6 +902,95 @@ app.get('/analysis', (c) => {
                     <!-- 核心指标概览 -->
                     <div id="financialMetricsOverview" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
                         <!-- 动态填充核心指标 -->
+                    </div>
+                    
+                    <!-- ========== 可视化图表区域 ========== -->
+                    <div id="financialChartsSection" class="mb-6 bg-gray-800/40 rounded-xl p-4 border border-gray-700">
+                        <!-- 图表标题和控制栏 -->
+                        <div class="flex flex-wrap items-center justify-between mb-4 gap-3">
+                            <div class="flex items-center gap-2">
+                                <i class="fas fa-chart-bar text-blue-400"></i>
+                                <span class="font-semibold text-white">主要指标</span>
+                                <span class="text-xs text-gray-500">（点击切换指标）</span>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <select id="chartPeriodSelect" class="period-select" onchange="updateChartPeriod(this.value)">
+                                    <option value="all">全部报告期</option>
+                                    <option value="annual">仅年报</option>
+                                    <option value="semi">仅中报</option>
+                                </select>
+                            </div>
+                        </div>
+                        
+                        <!-- 指标Tab切换 -->
+                        <div class="flex flex-wrap gap-2 mb-4 pb-3 border-b border-gray-700">
+                            <button class="chart-tab active" data-chart="netProfit" onclick="switchChartTab('netProfit', this)">
+                                <i class="fas fa-coins mr-1"></i>归母净利润
+                            </button>
+                            <button class="chart-tab" data-chart="revenue" onclick="switchChartTab('revenue', this)">
+                                <i class="fas fa-shopping-cart mr-1"></i>营业收入
+                            </button>
+                            <button class="chart-tab" data-chart="eps" onclick="switchChartTab('eps', this)">
+                                <i class="fas fa-hand-holding-usd mr-1"></i>每股收益
+                            </button>
+                            <button class="chart-tab" data-chart="grossMargin" onclick="switchChartTab('grossMargin', this)">
+                                <i class="fas fa-percentage mr-1"></i>毛利率
+                            </button>
+                            <button class="chart-tab" data-chart="netMargin" onclick="switchChartTab('netMargin', this)">
+                                <i class="fas fa-chart-pie mr-1"></i>净利率
+                            </button>
+                            <button class="chart-tab" data-chart="roe" onclick="switchChartTab('roe', this)">
+                                <i class="fas fa-chart-line mr-1"></i>ROE
+                            </button>
+                            <button class="chart-tab" data-chart="debtRatio" onclick="switchChartTab('debtRatio', this)">
+                                <i class="fas fa-balance-scale mr-1"></i>资产负债率
+                            </button>
+                        </div>
+                        
+                        <!-- 图例说明 -->
+                        <div class="chart-legend mb-3">
+                            <div class="chart-legend-item">
+                                <div class="chart-legend-dot" style="background: #3b82f6;"></div>
+                                <span id="chartValueLabel">归母净利润</span>
+                            </div>
+                            <div class="chart-legend-item">
+                                <div class="chart-legend-dot" style="background: #f97316;"></div>
+                                <span>同比</span>
+                            </div>
+                        </div>
+                        
+                        <!-- ECharts图表容器 -->
+                        <div id="mainFinancialChart" class="chart-container"></div>
+                        
+                        <!-- 数据来源说明 -->
+                        <div class="mt-3 text-xs text-gray-500 flex items-center justify-between">
+                            <span>注：最新数据来源于 <span id="chartLatestPeriod">--</span></span>
+                            <span id="chartDataDisclaimer">数据仅供参考</span>
+                        </div>
+                    </div>
+                    
+                    <!-- 利润表详细图表 -->
+                    <div id="incomeChartsSection" class="mb-6 bg-gray-800/40 rounded-xl p-4 border border-gray-700">
+                        <div class="flex items-center gap-2 mb-4">
+                            <i class="fas fa-file-invoice-dollar text-green-400"></i>
+                            <span class="font-semibold text-white">利润表</span>
+                        </div>
+                        
+                        <!-- 利润表Tab -->
+                        <div class="flex flex-wrap gap-2 mb-4 pb-3 border-b border-gray-700">
+                            <button class="chart-tab active" data-chart="incomeNetProfit" onclick="switchIncomeChartTab('incomeNetProfit', this)">
+                                归母净利润
+                            </button>
+                            <button class="chart-tab" data-chart="incomeOperating" onclick="switchIncomeChartTab('incomeOperating', this)">
+                                营业利润
+                            </button>
+                            <button class="chart-tab" data-chart="incomeRevenue" onclick="switchIncomeChartTab('incomeRevenue', this)">
+                                营业收入
+                            </button>
+                        </div>
+                        
+                        <!-- 利润表图表 -->
+                        <div id="incomeChart" class="chart-container"></div>
                     </div>
                     
                     <!-- 三大报表分析卡片 -->
@@ -1860,6 +1971,603 @@ app.get('/analysis', (c) => {
             }
         }
         
+        // ========== ECharts图表全局变量和函数 ==========
+        let mainChart = null;
+        let incomeChart = null;
+        let currentChartData = null;
+        let currentChartType = 'netProfit';
+        let currentIncomeChartType = 'incomeNetProfit';
+        let currentPeriodFilter = 'all';
+        
+        // 图表配置映射
+        const chartConfigMap = {
+            netProfit: { 
+                label: '归母净利润', 
+                field: 'n_income_attr_p', 
+                yoyField: 'netprofit_yoy',
+                unit: '亿', 
+                divisor: 100000000,
+                color: '#3b82f6',
+                formatter: (v) => (v / 100000000).toFixed(2) + '亿'
+            },
+            revenue: { 
+                label: '营业收入', 
+                field: 'total_revenue', 
+                yoyField: 'or_yoy',
+                unit: '亿', 
+                divisor: 100000000,
+                color: '#10b981',
+                formatter: (v) => (v / 100000000).toFixed(2) + '亿'
+            },
+            eps: { 
+                label: '每股收益', 
+                field: 'basic_eps', 
+                yoyField: null,
+                unit: '元', 
+                divisor: 1,
+                color: '#8b5cf6',
+                formatter: (v) => v?.toFixed(2) + '元'
+            },
+            grossMargin: { 
+                label: '毛利率', 
+                field: 'gross_margin', 
+                yoyField: null,
+                unit: '%', 
+                divisor: 1,
+                color: '#f59e0b',
+                isPercentage: true,
+                formatter: (v) => v?.toFixed(2) + '%'
+            },
+            netMargin: { 
+                label: '净利率', 
+                field: 'netprofit_margin', 
+                yoyField: null,
+                unit: '%', 
+                divisor: 1,
+                color: '#ec4899',
+                isPercentage: true,
+                formatter: (v) => v?.toFixed(2) + '%'
+            },
+            roe: { 
+                label: 'ROE', 
+                field: 'roe', 
+                yoyField: null,
+                unit: '%', 
+                divisor: 1,
+                color: '#06b6d4',
+                isPercentage: true,
+                formatter: (v) => v?.toFixed(2) + '%'
+            },
+            debtRatio: { 
+                label: '资产负债率', 
+                field: 'debt_to_assets', 
+                yoyField: null,
+                unit: '%', 
+                divisor: 1,
+                color: '#ef4444',
+                isPercentage: true,
+                formatter: (v) => v?.toFixed(2) + '%'
+            }
+        };
+        
+        // 格式化报告期显示
+        function formatPeriod(endDate) {
+            if (!endDate) return '--';
+            const year = endDate.substring(0, 4);
+            const month = endDate.substring(4, 6);
+            if (month === '12' || month === '03' && endDate.substring(6, 8) === '31') {
+                return year + '年报';
+            } else if (month === '06') {
+                return year + '中报';
+            } else if (month === '03') {
+                return year + '一季报';
+            } else if (month === '09') {
+                return year + '三季报';
+            }
+            return year + '.' + month;
+        }
+        
+        // 过滤报告期
+        function filterByPeriod(data, filter) {
+            if (filter === 'all') return data;
+            return data.filter(item => {
+                const month = item.end_date?.substring(4, 6);
+                if (filter === 'annual') return month === '12';
+                if (filter === 'semi') return month === '06';
+                return true;
+            });
+        }
+        
+        // 计算同比增长率
+        function calculateYoY(data, field) {
+            const result = [];
+            for (let i = 0; i < data.length; i++) {
+                const current = data[i][field];
+                // 找到去年同期数据
+                const currentPeriod = data[i].end_date;
+                if (!currentPeriod) {
+                    result.push(null);
+                    continue;
+                }
+                const lastYearPeriod = (parseInt(currentPeriod.substring(0, 4)) - 1) + currentPeriod.substring(4);
+                const lastYearData = data.find(d => d.end_date === lastYearPeriod);
+                
+                if (lastYearData && lastYearData[field] && lastYearData[field] !== 0) {
+                    const yoy = ((current - lastYearData[field]) / Math.abs(lastYearData[field])) * 100;
+                    result.push(parseFloat(yoy.toFixed(2)));
+                } else {
+                    result.push(null);
+                }
+            }
+            return result;
+        }
+        
+        // 初始化主图表
+        function initMainChart(chartData) {
+            if (!chartData) {
+                console.warn('[Chart] No chart data provided');
+                return;
+            }
+            currentChartData = chartData;
+            
+            const chartDom = document.getElementById('mainFinancialChart');
+            if (!chartDom) {
+                console.warn('[Chart] Main chart container not found');
+                return;
+            }
+            
+            // 检查 ECharts 是否加载
+            if (typeof echarts === 'undefined') {
+                console.error('[Chart] ECharts library not loaded');
+                chartDom.innerHTML = '<div class="flex items-center justify-center h-full text-gray-500"><i class="fas fa-exclamation-triangle mr-2"></i>图表库加载失败</div>';
+                return;
+            }
+            
+            try {
+                if (mainChart) {
+                    mainChart.dispose();
+                }
+                mainChart = echarts.init(chartDom, 'dark');
+                console.log('[Chart] Main chart initialized');
+                updateMainChart();
+            } catch (error) {
+                console.error('[Chart] Failed to initialize main chart:', error);
+                chartDom.innerHTML = '<div class="flex items-center justify-center h-full text-gray-500"><i class="fas fa-exclamation-triangle mr-2"></i>图表初始化失败</div>';
+            }
+        }
+        
+        // 更新主图表
+        function updateMainChart() {
+            if (!mainChart || !currentChartData) return;
+            
+            const config = chartConfigMap[currentChartType];
+            if (!config) return;
+            
+            // 合并income和finaIndicator数据
+            let mergedData = [];
+            const income = currentChartData.income || [];
+            const fina = currentChartData.finaIndicator || [];
+            
+            // 按end_date合并数据
+            const dataMap = new Map();
+            
+            income.forEach(item => {
+                if (item.end_date) {
+                    dataMap.set(item.end_date, { ...item });
+                }
+            });
+            
+            fina.forEach(item => {
+                if (item.end_date) {
+                    const existing = dataMap.get(item.end_date) || {};
+                    dataMap.set(item.end_date, { ...existing, ...item });
+                }
+            });
+            
+            mergedData = Array.from(dataMap.values())
+                .sort((a, b) => a.end_date?.localeCompare(b.end_date) || 0);
+            
+            // 应用期间过滤
+            mergedData = filterByPeriod(mergedData, currentPeriodFilter);
+            
+            // 限制显示最近12期
+            if (mergedData.length > 12) {
+                mergedData = mergedData.slice(-12);
+            }
+            
+            // 准备数据
+            const periods = mergedData.map(d => formatPeriod(d.end_date));
+            const values = mergedData.map(d => {
+                const val = d[config.field];
+                if (val === null || val === undefined) return null;
+                return config.isPercentage ? val : val / config.divisor;
+            });
+            
+            // 计算或获取同比数据
+            let yoyValues = [];
+            if (config.yoyField) {
+                yoyValues = mergedData.map(d => d[config.yoyField] || null);
+            } else {
+                // 手动计算同比
+                yoyValues = calculateYoY(mergedData, config.field);
+            }
+            
+            // 更新图例标签
+            document.getElementById('chartValueLabel').textContent = config.label;
+            document.getElementById('chartLatestPeriod').textContent = periods[periods.length - 1] || '--';
+            
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(20, 20, 40, 0.95)',
+                    borderColor: 'rgba(212, 175, 55, 0.3)',
+                    borderWidth: 1,
+                    textStyle: { color: '#fff', fontSize: 12 },
+                    axisPointer: {
+                        type: 'cross',
+                        crossStyle: { color: '#999' }
+                    },
+                    formatter: function(params) {
+                        let html = '<div style="font-weight:600;margin-bottom:8px;color:#d4af37;">' + params[0].axisValue + '</div>';
+                        params.forEach(p => {
+                            const marker = '<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + p.color + ';margin-right:6px;"></span>';
+                            let value = p.value;
+                            if (p.seriesName === config.label) {
+                                value = config.isPercentage ? value?.toFixed(2) + '%' : value?.toFixed(2) + config.unit;
+                            } else {
+                                value = value?.toFixed(2) + '%';
+                            }
+                            html += '<div style="margin:4px 0;">' + marker + p.seriesName + ': <span style="font-weight:600;color:' + (p.value >= 0 || p.seriesName === config.label ? p.color : '#ef4444') + '">' + (value || '--') + '</span></div>';
+                        });
+                        return html;
+                    }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    top: '10%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: periods,
+                    axisLine: { lineStyle: { color: '#374151' } },
+                    axisTick: { show: false },
+                    axisLabel: { 
+                        color: '#9ca3af', 
+                        fontSize: 11,
+                        rotate: periods.length > 8 ? 30 : 0
+                    }
+                },
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: config.label + (config.isPercentage ? '(%)' : '(' + config.unit + ')'),
+                        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+                        axisLine: { show: false },
+                        axisTick: { show: false },
+                        splitLine: { lineStyle: { color: '#1f2937', type: 'dashed' } },
+                        axisLabel: { 
+                            color: '#9ca3af', 
+                            fontSize: 11,
+                            formatter: config.isPercentage ? '{value}%' : '{value}'
+                        }
+                    },
+                    {
+                        type: 'value',
+                        name: '同比(%)',
+                        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+                        axisLine: { show: false },
+                        axisTick: { show: false },
+                        splitLine: { show: false },
+                        axisLabel: { 
+                            color: '#9ca3af', 
+                            fontSize: 11,
+                            formatter: '{value}%'
+                        }
+                    }
+                ],
+                series: [
+                    {
+                        name: config.label,
+                        type: 'bar',
+                        data: values,
+                        itemStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: config.color },
+                                { offset: 1, color: config.color + '80' }
+                            ]),
+                            borderRadius: [4, 4, 0, 0]
+                        },
+                        barMaxWidth: 40,
+                        label: {
+                            show: values.length <= 8,
+                            position: 'top',
+                            color: '#9ca3af',
+                            fontSize: 10,
+                            formatter: (p) => config.isPercentage ? p.value?.toFixed(1) + '%' : p.value?.toFixed(1)
+                        }
+                    },
+                    {
+                        name: '同比',
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: yoyValues,
+                        smooth: true,
+                        symbol: 'circle',
+                        symbolSize: 6,
+                        lineStyle: { color: '#f97316', width: 2 },
+                        itemStyle: { 
+                            color: '#f97316',
+                            borderColor: '#fff',
+                            borderWidth: 1
+                        },
+                        label: {
+                            show: values.length <= 6,
+                            position: 'top',
+                            color: '#f97316',
+                            fontSize: 10,
+                            formatter: (p) => (p.value >= 0 ? '+' : '') + p.value?.toFixed(1) + '%'
+                        }
+                    }
+                ]
+            };
+            
+            mainChart.setOption(option, true);
+        }
+        
+        // 切换图表Tab
+        function switchChartTab(chartType, btnElement) {
+            currentChartType = chartType;
+            
+            // 更新Tab样式
+            document.querySelectorAll('[data-chart]').forEach(btn => {
+                if (btn.closest('#financialChartsSection')) {
+                    btn.classList.remove('active');
+                }
+            });
+            btnElement.classList.add('active');
+            
+            updateMainChart();
+        }
+        
+        // 更新报告期筛选
+        function updateChartPeriod(period) {
+            currentPeriodFilter = period;
+            updateMainChart();
+            updateIncomeChart();
+        }
+        
+        // 初始化利润表图表
+        function initIncomeChart(chartData) {
+            if (!chartData) {
+                console.warn('[Chart] No chart data for income chart');
+                return;
+            }
+            
+            const chartDom = document.getElementById('incomeChart');
+            if (!chartDom) {
+                console.warn('[Chart] Income chart container not found');
+                return;
+            }
+            
+            if (typeof echarts === 'undefined') {
+                console.error('[Chart] ECharts not loaded for income chart');
+                return;
+            }
+            
+            try {
+                if (incomeChart) {
+                    incomeChart.dispose();
+                }
+                incomeChart = echarts.init(chartDom, 'dark');
+                console.log('[Chart] Income chart initialized');
+                updateIncomeChart();
+            } catch (error) {
+                console.error('[Chart] Failed to initialize income chart:', error);
+            }
+        }
+        
+        // 更新利润表图表
+        function updateIncomeChart() {
+            if (!incomeChart || !currentChartData) return;
+            
+            const income = currentChartData.income || [];
+            let filteredData = filterByPeriod(income, currentPeriodFilter);
+            
+            // 按日期排序并限制数量
+            filteredData = filteredData
+                .sort((a, b) => a.end_date?.localeCompare(b.end_date) || 0)
+                .slice(-12);
+            
+            const periods = filteredData.map(d => formatPeriod(d.end_date));
+            
+            let fieldConfig;
+            switch (currentIncomeChartType) {
+                case 'incomeNetProfit':
+                    fieldConfig = { field: 'n_income_attr_p', label: '归母净利润', color: '#3b82f6' };
+                    break;
+                case 'incomeOperating':
+                    fieldConfig = { field: 'operate_profit', label: '营业利润', color: '#10b981' };
+                    break;
+                case 'incomeRevenue':
+                    fieldConfig = { field: 'total_revenue', label: '营业收入', color: '#8b5cf6' };
+                    break;
+                default:
+                    fieldConfig = { field: 'n_income_attr_p', label: '归母净利润', color: '#3b82f6' };
+            }
+            
+            const values = filteredData.map(d => {
+                const val = d[fieldConfig.field];
+                return val ? (val / 100000000).toFixed(2) : null;
+            });
+            
+            const yoyValues = calculateYoY(filteredData, fieldConfig.field);
+            
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(20, 20, 40, 0.95)',
+                    borderColor: 'rgba(212, 175, 55, 0.3)',
+                    textStyle: { color: '#fff', fontSize: 12 },
+                    formatter: function(params) {
+                        let html = '<div style="font-weight:600;margin-bottom:8px;color:#d4af37;">' + params[0].axisValue + '</div>';
+                        params.forEach(p => {
+                            const marker = '<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + p.color + ';margin-right:6px;"></span>';
+                            let value = p.seriesName.includes('同比') ? p.value?.toFixed(2) + '%' : p.value + '亿';
+                            const color = p.seriesName.includes('同比') ? (p.value >= 0 ? '#10b981' : '#ef4444') : p.color;
+                            html += '<div style="margin:4px 0;">' + marker + p.seriesName + ': <span style="font-weight:600;color:' + color + '">' + (value || '--') + '</span></div>';
+                        });
+                        return html;
+                    }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    top: '10%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: periods,
+                    axisLine: { lineStyle: { color: '#374151' } },
+                    axisTick: { show: false },
+                    axisLabel: { color: '#9ca3af', fontSize: 11 }
+                },
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: fieldConfig.label + '(亿)',
+                        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+                        axisLine: { show: false },
+                        splitLine: { lineStyle: { color: '#1f2937', type: 'dashed' } },
+                        axisLabel: { color: '#9ca3af', fontSize: 11 }
+                    },
+                    {
+                        type: 'value',
+                        name: '同比(%)',
+                        nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+                        axisLine: { show: false },
+                        splitLine: { show: false },
+                        axisLabel: { color: '#9ca3af', fontSize: 11, formatter: '{value}%' }
+                    }
+                ],
+                series: [
+                    {
+                        name: fieldConfig.label,
+                        type: 'bar',
+                        data: values,
+                        itemStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: fieldConfig.color },
+                                { offset: 1, color: fieldConfig.color + '80' }
+                            ]),
+                            borderRadius: [4, 4, 0, 0]
+                        },
+                        barMaxWidth: 40
+                    },
+                    {
+                        name: '同比',
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: yoyValues,
+                        smooth: true,
+                        symbol: 'circle',
+                        symbolSize: 6,
+                        lineStyle: { color: '#f97316', width: 2 },
+                        itemStyle: { color: '#f97316' }
+                    }
+                ]
+            };
+            
+            incomeChart.setOption(option, true);
+        }
+        
+        // 切换利润表图表Tab
+        function switchIncomeChartTab(chartType, btnElement) {
+            currentIncomeChartType = chartType;
+            
+            // 更新Tab样式
+            document.querySelectorAll('#incomeChartsSection .chart-tab').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            btnElement.classList.add('active');
+            
+            updateIncomeChart();
+        }
+        
+        // 窗口大小改变时重绘图表
+        window.addEventListener('resize', function() {
+            if (mainChart) mainChart.resize();
+            if (incomeChart) incomeChart.resize();
+        });
+        
+        // 加载图表数据
+        async function loadChartData(companyCode) {
+            if (!companyCode) {
+                console.warn('[Chart] No company code provided');
+                return;
+            }
+            
+            // 显示加载状态
+            const mainChartDom = document.getElementById('mainFinancialChart');
+            const incomeChartDom = document.getElementById('incomeChart');
+            if (mainChartDom) {
+                mainChartDom.innerHTML = '<div class="flex items-center justify-center h-full text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>加载图表数据中...</div>';
+            }
+            if (incomeChartDom) {
+                incomeChartDom.innerHTML = '<div class="flex items-center justify-center h-full text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>加载中...</div>';
+            }
+            
+            try {
+                console.log('[Chart] Loading chart data for:', companyCode);
+                
+                // 添加超时控制
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 60000); // 60秒超时
+                
+                const response = await fetch(\`/api/chart/financial/\${companyCode}\`, {
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                
+                const data = await response.json();
+                console.log('[Chart] API Response:', data.success, data.error || 'OK');
+                
+                if (data.success && data.data) {
+                    console.log('[Chart] Data loaded - income:', data.data.income?.length, 'fina:', data.data.finaIndicator?.length);
+                    
+                    // 确保ECharts已加载
+                    if (typeof echarts === 'undefined') {
+                        console.error('[Chart] ECharts not available');
+                        if (mainChartDom) {
+                            mainChartDom.innerHTML = '<div class="flex items-center justify-center h-full text-red-400"><i class="fas fa-exclamation-triangle mr-2"></i>图表库未加载</div>';
+                        }
+                        return;
+                    }
+                    
+                    // 初始化图表
+                    initMainChart(data.data);
+                    initIncomeChart(data.data);
+                } else {
+                    console.warn('[Chart] API returned error:', data.error);
+                    if (mainChartDom) {
+                        mainChartDom.innerHTML = \`<div class="flex items-center justify-center h-full text-gray-500"><i class="fas fa-exclamation-triangle mr-2"></i>图表数据加载失败: \${data.error || '未知错误'}</div>\`;
+                    }
+                }
+            } catch (error) {
+                console.error('[Chart] Error loading chart data:', error);
+                const errorMsg = error.name === 'AbortError' ? '请求超时' : (error.message || '网络错误');
+                if (mainChartDom) {
+                    mainChartDom.innerHTML = \`<div class="flex items-center justify-center h-full text-gray-500"><i class="fas fa-exclamation-triangle mr-2"></i>图表加载失败: \${errorMsg}</div>\`;
+                }
+            }
+        }
+        
         // ========== 解析rawResult的辅助函数 ==========
         function parseRawResult(result) {
             if (!result) return {};
@@ -1922,6 +2630,12 @@ app.get('/analysis', (c) => {
             const balanceSheet = parseRawResult(report.balanceSheetResult || {});
             const cashFlow = parseRawResult(report.cashFlowResult || {});
             const earningsQuality = parseRawResult(report.earningsQualityResult || {});
+            
+            // ========== 加载图表数据 ==========
+            const companyCode = report.companyCode;
+            if (companyCode) {
+                loadChartData(companyCode);
+            }
             
             // 提取摘要和详细分析
             const pSummary = profitability.summary || profitability;

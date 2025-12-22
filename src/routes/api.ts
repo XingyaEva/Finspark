@@ -838,4 +838,57 @@ api.get('/stock/hot', async (c) => {
   return c.json({ success: true, data: defaultHotStocks, source: 'fallback' });
 });
 
+// ============ 获取图表数据 ============
+// 为财务分析图表提供结构化的历史数据
+api.get('/chart/financial/:code', async (c) => {
+  const companyCode = c.req.param('code');
+  
+  if (!companyCode) {
+    return c.json({ success: false, error: '请提供股票代码' }, 400);
+  }
+  
+  try {
+    // 创建 Tushare 服务
+    const tushare = createTushareService({
+      token: c.env.TUSHARE_TOKEN || '',
+      cache: c.env.CACHE,
+      useProxy: true, // 使用5000积分中转站
+    });
+    
+    // 并行获取多种财务数据
+    const [income, balanceSheet, cashFlow, finaIndicator, dailyBasic] = await Promise.all([
+      tushare.getIncomeStatement(companyCode).catch(() => []),
+      tushare.getBalanceSheet(companyCode).catch(() => []),
+      tushare.getCashFlow(companyCode).catch(() => []),
+      tushare.getFinaIndicator(companyCode).catch(() => []),
+      tushare.getDailyBasic(companyCode).catch(() => []),
+    ]);
+    
+    // 获取股票基本信息
+    const stockInfo = await tushare.getStockBasic(companyCode).catch(() => null);
+    
+    return c.json({
+      success: true,
+      data: {
+        companyCode,
+        companyName: stockInfo?.name || companyCode,
+        industry: stockInfo?.industry || '',
+        income: income.slice(0, 20), // 最近20期
+        balanceSheet: balanceSheet.slice(0, 20),
+        cashFlow: cashFlow.slice(0, 20),
+        finaIndicator: finaIndicator.slice(0, 20),
+        dailyBasic: dailyBasic.slice(0, 5), // 最近5个交易日
+        updatedAt: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Get chart data error:', error);
+    return c.json({ 
+      success: false, 
+      error: '获取图表数据失败',
+      details: error instanceof Error ? error.message : String(error)
+    }, 500);
+  }
+});
+
 export default api;
