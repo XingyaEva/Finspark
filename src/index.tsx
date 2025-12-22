@@ -1860,13 +1860,68 @@ app.get('/analysis', (c) => {
             }
         }
         
+        // ========== 解析rawResult的辅助函数 ==========
+        function parseRawResult(result) {
+            if (!result) return {};
+            
+            // 如果已经有summary，直接返回
+            if (result.summary && typeof result.summary === 'object') {
+                return result;
+            }
+            
+            // 尝试解析rawResult
+            if (result.rawResult) {
+                try {
+                    let raw = result.rawResult;
+                    // 移除markdown代码块
+                    if (raw.includes('\`\`\`json')) {
+                        raw = raw.replace(/\`\`\`json\\n?/g, '').replace(/\\n?\`\`\`/g, '');
+                    }
+                    // 尝试直接解析
+                    try {
+                        return JSON.parse(raw);
+                    } catch (e) {
+                        // 如果解析失败，可能是被截断了，尝试提取已有的字段
+                        const summaryMatch = raw.match(/"summary"\\s*:\\s*\\{([^}]+)\\}/);
+                        if (summaryMatch) {
+                            // 提取summary中的各个字段
+                            const extractField = (text, field) => {
+                                const match = text.match(new RegExp(\`"\${field}"\\\\s*:\\\\s*"([^"]+)"\`));
+                                return match ? match[1] : null;
+                            };
+                            const summaryText = summaryMatch[1];
+                            return {
+                                summary: {
+                                    revenueGrowth: extractField(summaryText, 'revenueGrowth'),
+                                    grossMargin: extractField(summaryText, 'grossMargin'),
+                                    netMargin: extractField(summaryText, 'netMargin'),
+                                    profitTrend: extractField(summaryText, 'profitTrend'),
+                                    sustainability: extractField(summaryText, 'sustainability'),
+                                    oneSentence: extractField(summaryText, 'oneSentence'),
+                                    operatingCashFlow: extractField(summaryText, 'operatingCashFlow'),
+                                    freeCashFlow: extractField(summaryText, 'freeCashFlow'),
+                                    cashQuality: extractField(summaryText, 'cashQuality'),
+                                    selfFunding: extractField(summaryText, 'selfFunding'),
+                                    cashFlowHealth: extractField(summaryText, 'cashFlowHealth'),
+                                }
+                            };
+                        }
+                    }
+                } catch (e) {
+                    console.warn('Failed to parse rawResult:', e);
+                }
+            }
+            
+            return result;
+        }
+        
         // ========== 财报数据分析显示函数 ==========
         function displayFinancialAnalysis(report) {
-            // 获取各报表分析结果
-            const profitability = report.profitabilityResult || {};
-            const balanceSheet = report.balanceSheetResult || {};
-            const cashFlow = report.cashFlowResult || {};
-            const earningsQuality = report.earningsQualityResult || {};
+            // 获取各报表分析结果，并解析rawResult
+            const profitability = parseRawResult(report.profitabilityResult || {});
+            const balanceSheet = parseRawResult(report.balanceSheetResult || {});
+            const cashFlow = parseRawResult(report.cashFlowResult || {});
+            const earningsQuality = parseRawResult(report.earningsQualityResult || {});
             
             // 提取摘要和详细分析
             const pSummary = profitability.summary || profitability;
