@@ -4072,12 +4072,19 @@ app.get('/analysis', (c) => {
             modal.querySelector('p:last-child').textContent = '正在检查漫画缓存...';
             
             try {
-                // 1. 先检查是否已有预生成的漫画（方案B：秒级响应）
-                const checkResponse = await fetch(\`/api/reports/\${currentReportId}/comic\`);
+                // 1. 先检查是否已有预生成的漫画（带 IP 角色参数检测）
+                const checkUrl = \`/api/reports/\${currentReportId}/comic?characterSetId=\${encodeURIComponent(selectedCharacterSet)}&mainCharacterId=\${encodeURIComponent(selectedCharacterId)}\`;
+                const checkResponse = await fetch(checkUrl);
                 const checkData = await checkResponse.json();
                 
-                if (checkData.success && checkData.comic && checkData.comic.panels?.length > 0) {
-                    // 缓存命中！秒级响应
+                // 检查是否需要重新生成（IP角色变化或图片过期）
+                if (checkData.needRegenerate) {
+                    const reason = checkData.reason === 'character_changed' ? 'IP角色已变更' : '图片已过期';
+                    console.log(\`[Comic] Need regenerate: \${reason}\`);
+                    modal.querySelector('p:last-child').textContent = \`\${reason}，正在重新生成漫画...\`;
+                    // 继续执行下面的生成逻辑，设置强制重新生成
+                } else if (checkData.success && checkData.comic && checkData.comic.panels?.length > 0) {
+                    // 缓存命中且有效！秒级响应
                     console.log('[Comic] Cache hit! Pre-generated comic found with', checkData.comic.panels.length, 'panels');
                     document.getElementById('comicModal').classList.remove('active');
                     currentComicData = checkData.comic; // 缓存漫画数据用于布局切换
@@ -4085,9 +4092,9 @@ app.get('/analysis', (c) => {
                     return;
                 }
                 
-                // 2. 没有缓存，实时生成
-                console.log('[Comic] No cache, generating in real-time...');
-                console.log('[Comic] Config:', { characterSet: selectedCharacterSet, character: selectedCharacterId, format: selectedOutputFormat });
+                // 2. 需要实时生成（无缓存、IP变化、或图片过期）
+                const needForceRegenerate = checkData.needRegenerate || false;
+                console.log('[Comic] Generating...', { needForceRegenerate, characterSet: selectedCharacterSet, character: selectedCharacterId, format: selectedOutputFormat });
                 modal.querySelector('p:last-child').textContent = \`\${charName}正在为您绘制8页漫画解读版，预计需要 2-3 分钟...\`;
                 
                 const headers = {
@@ -4103,7 +4110,7 @@ app.get('/analysis', (c) => {
                         characterSetId: selectedCharacterSet,
                         mainCharacterId: selectedCharacterId,
                         outputFormat: selectedOutputFormat,
-                        forceRegenerate: false
+                        forceRegenerate: needForceRegenerate // IP变化或图片过期时强制重新生成
                     })
                 });
                 

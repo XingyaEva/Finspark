@@ -497,7 +497,7 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
                   if (imageUrl && imageUrl.startsWith('data:image/')) {
                     const imageKey = `comic:${reportId}:panel:${index}`;
                     try {
-                      await cache.put(imageKey, imageUrl, { expirationTtl: 86400 });
+                      await cache.put(imageKey, imageUrl, { expirationTtl: 604800 }); // 7天过期
                       return { ...panel, imageUrl: `kv:${imageKey}`, imageBase64Stored: true };
                     } catch (kvError) {
                       console.error(`[Comic Pre-gen] Failed to store panel ${index} to KV:`, kvError);

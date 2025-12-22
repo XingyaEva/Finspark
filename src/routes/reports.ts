@@ -360,8 +360,8 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
         if (imageUrl && imageUrl.startsWith('data:image/')) {
           const imageKey = `comic:${reportId}:panel:${index}`;
           try {
-            // 存储Base64图片到KV（24小时过期）
-            await c.env.CACHE.put(imageKey, imageUrl, { expirationTtl: 86400 });
+            // 存储Base64图片到KV（7天过期）
+            await c.env.CACHE.put(imageKey, imageUrl, { expirationTtl: 604800 });
             console.log(`[Comic] Stored panel ${index} image to KV: ${imageKey}`);
             
             // 返回KV引用而不是完整Base64
@@ -465,10 +465,13 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
   }
 });
 
-// ============ 获取漫画 ============
+// ============ 获取漫画（支持 IP 角色检测和过期自动重新生成）============
 reports.get('/:id/comic', async (c) => {
   try {
     const reportId = parseInt(c.req.param('id'));
+    // 从 query 参数获取请求的 IP 角色信息
+    const requestedCharacterSetId = c.req.query('characterSetId') || 'nezha-movie';
+    const requestedMainCharacterId = c.req.query('mainCharacterId') || 'nezha';
     
     if (isNaN(reportId)) {
       return c.json({ success: false, error: '无效的报告ID' }, 400);
@@ -483,7 +486,25 @@ reports.get('/:id/comic', async (c) => {
     ).bind(reportId).first();
     
     if (!comic) {
-      return c.json({ success: false, error: '漫画不存在' }, 404);
+      return c.json({ success: false, error: '漫画不存在', needGenerate: true }, 404);
+    }
+    
+    // 检查 IP 角色是否变化
+    const storedCharacterSetId = comic.character_set_id || 'nezha-movie';
+    const storedMainCharacterId = comic.main_character_id || 'nezha';
+    const characterChanged = storedCharacterSetId !== requestedCharacterSetId || 
+                            storedMainCharacterId !== requestedMainCharacterId;
+    
+    if (characterChanged) {
+      console.log(`[Comic] Character changed: ${storedCharacterSetId}/${storedMainCharacterId} -> ${requestedCharacterSetId}/${requestedMainCharacterId}`);
+      return c.json({ 
+        success: false, 
+        error: 'IP角色已变更，需要重新生成', 
+        needRegenerate: true,
+        reason: 'character_changed',
+        currentCharacter: { setId: storedCharacterSetId, characterId: storedMainCharacterId },
+        requestedCharacter: { setId: requestedCharacterSetId, characterId: requestedMainCharacterId },
+      }, 200); // 返回 200 让前端知道是正常的"需要重新生成"状态
     }
     
     // 解析面板数据 - 处理对象格式和数组格式
@@ -500,7 +521,8 @@ reports.get('/:id/comic', async (c) => {
       }
     }
     
-    // 从KV恢复图片数据
+    // 从KV恢复图片数据，并检测是否有过期图片
+    let hasExpiredImages = false;
     const panelsWithImages = await Promise.all(
       panels.map(async (panel: { imageUrl?: string; [key: string]: unknown }) => {
         if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
@@ -510,8 +532,9 @@ reports.get('/:id/comic', async (c) => {
             if (imageData) {
               return { ...panel, imageUrl: imageData };
             }
-            // KV中图片已过期，返回占位符
+            // KV中图片已过期
             console.log(`[Comic] Image expired in KV: ${imageKey}`);
+            hasExpiredImages = true;
             return { 
               ...panel, 
               imageUrl: `https://via.placeholder.com/512x512/1a1a2e/d4af37?text=Image+Expired`,
@@ -519,11 +542,33 @@ reports.get('/:id/comic', async (c) => {
             };
           } catch (e) {
             console.error(`[Comic] Failed to restore image from KV:`, e);
+            hasExpiredImages = true;
           }
         }
         return panel;
       })
     );
+    
+    // 如果有过期图片，返回需要重新生成的标志
+    if (hasExpiredImages) {
+      console.log(`[Comic] Report ${reportId} has expired images, need regenerate`);
+      return c.json({ 
+        success: false, 
+        error: '漫画图片已过期，需要重新生成', 
+        needRegenerate: true,
+        reason: 'images_expired',
+        comic: {
+          id: comic.id,
+          style: comic.style,
+          summary: comic.summary,
+          panels: panelsWithImages, // 返回带占位符的面板，以便前端可以显示加载状态
+          status: 'expired',
+          characterSetId: storedCharacterSetId,
+          mainCharacterId: storedMainCharacterId,
+          createdAt: comic.created_at,
+        },
+      }, 200);
+    }
     
     return c.json({
       success: true,
@@ -533,6 +578,8 @@ reports.get('/:id/comic', async (c) => {
         summary: comic.summary,
         panels: panelsWithImages,
         status: comic.status,
+        characterSetId: storedCharacterSetId,
+        mainCharacterId: storedMainCharacterId,
         createdAt: comic.created_at,
       },
     });
