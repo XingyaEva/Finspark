@@ -1,0 +1,13 @@
+# VectorEngine API Key (用于AI分析)
+# 获取地址: https://vectorengine.ai/
+VECTORENGINE_API_KEY=your-vectorengine-api-key-here
+
+# Tushare Token (用于股票数据)
+# 获取地址: https://tushare.pro/
+TUSHARE_TOKEN=your-tushare-token-here
+
+# JWT Secret (用于用户认证，建议使用长随机字符串)
+JWT_SECRET=your-jwt-secret-min-32-characters-here
+
+# 可选配置
+# GEMINI_API_KEY=your-gemini-api-key-here

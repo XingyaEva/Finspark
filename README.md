@@ -5,8 +5,31 @@
 - **目标**: 基于多Agent协同架构的智能财报分析平台
 - **特点**: 10大Agent并行/串行混合编排，深度解读企业财务健康状况
 
-## 在线预览
-- **预览URL**: https://3000-izw10rshq3gbc8cfot9vd-82b888ba.sandbox.novita.ai
+## 当前测试环境
+
+### 访问地址
+- **测试环境URL**: https://3000-impnztmdl9pncm6s5qgi2-0e616f0a.sandbox.novita.ai
+- **健康检查**: https://3000-impnztmdl9pncm6s5qgi2-0e616f0a.sandbox.novita.ai/api/health
+
+### 环境状态
+| 组件 | 状态 | 说明 |
+|------|------|------|
+| Web服务 | ✅ 运行中 | PM2守护进程 (端口3000) |
+| D1数据库 | ✅ 已初始化 | 169家A股公司数据 |
+| 数据迁移 | ✅ 完成 | 4个迁移文件已应用 |
+| 初始数据 | ✅ 已导入 | 169条股票记录 |
+
+### 测试命令
+```bash
+# 检查服务健康状态
+curl https://3000-impnztmdl9pncm6s5qgi2-0e616f0a.sandbox.novita.ai/api/health
+
+# 获取热门股票
+curl https://3000-impnztmdl9pncm6s5qgi2-0e616f0a.sandbox.novita.ai/api/stock/hot
+
+# 检查数据库状态
+curl https://3000-impnztmdl9pncm6s5qgi2-0e616f0a.sandbox.novita.ai/api/db/status
+```
 
 ## 系统架构
 
@@ -215,12 +238,19 @@ npm run db:reset
 
 ## 环境变量
 
-在 `.dev.vars` 文件中配置：
+1. **复制环境变量模板**:
+```bash
+cp .dev.vars.example .dev.vars
 ```
-VECTORENGINE_API_KEY=your-api-key
-TUSHARE_TOKEN=your-tushare-token
-JWT_SECRET=your-jwt-secret
+
+2. **编辑 `.dev.vars` 文件并填入真实的API密钥**:
 ```
+VECTORENGINE_API_KEY=your-api-key        # VectorEngine AI API
+TUSHARE_TOKEN=your-tushare-token         # Tushare股票数据API
+JWT_SECRET=your-jwt-secret-32chars+      # JWT加密密钥(至少32字符)
+```
+
+> 注意: `.dev.vars` 文件已在 `.gitignore` 中，不会被提交到 Git
 
 ## 部署
 
