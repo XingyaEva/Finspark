@@ -5,6 +5,8 @@ import auth from './routes/auth';
 import favorites from './routes/favorites';
 import reports from './routes/reports';
 import characters from './routes/characters';
+import assistant from './routes/assistant';
+import { assistantPageHtml } from './pages/assistant';
 import type { Bindings } from './types';
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -18,6 +20,12 @@ app.route('/api/auth', auth);
 app.route('/api/favorites', favorites);
 app.route('/api/reports', reports);
 app.route('/api/characters', characters);
+app.route('/api/assistant', assistant);
+
+// 智能问数助手页面
+app.get('/assistant', (c) => {
+  return c.html(assistantPageHtml);
+});
 
 // ============ 首页 ============
 app.get('/', (c) => {
@@ -594,6 +602,18 @@ app.get('/', (c) => {
         checkAuth();
         loadHotStocks();
     </script>
+    
+    <!-- 悬浮助手按钮 -->
+    <div id="floatingAssistant" class="fixed bottom-6 right-6 z-50">
+        <a href="/assistant" 
+           class="group flex items-center gap-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-5 py-3 rounded-full shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 hover:scale-105">
+            <div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+                <i class="fas fa-robot"></i>
+            </div>
+            <span class="font-medium">智能问数</span>
+            <i class="fas fa-chevron-right text-sm opacity-70 group-hover:translate-x-1 transition-transform"></i>
+        </a>
+    </div>
 </body>
 </html>
   `);
@@ -4552,6 +4572,18 @@ app.get('/analysis', (c) => {
         // 启动分析
         startAnalysis();
     </script>
+    
+    <!-- 悬浮助手按钮 -->
+    <div id="floatingAssistant" class="fixed bottom-6 right-6 z-50">
+        <a href="/assistant" 
+           class="group flex items-center gap-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-5 py-3 rounded-full shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 hover:scale-105">
+            <div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+                <i class="fas fa-robot"></i>
+            </div>
+            <span class="font-medium">智能问数</span>
+            <i class="fas fa-chevron-right text-sm opacity-70 group-hover:translate-x-1 transition-transform"></i>
+        </a>
+    </div>
 </body>
 </html>
   `);

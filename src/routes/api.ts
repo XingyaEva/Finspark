@@ -455,7 +455,7 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
           companyName: companyName!,
           reportType: body.reportType || 'annual',
           reportPeriod: body.reportPeriod,
-          includeBusinessModel: body.options?.includeBusinessModel ?? false,
+          includeBusinessModel: body.options?.includeBusinessModel ?? true,
           includeForecast: body.options?.includeForecast ?? true,
         });
 
@@ -798,6 +798,234 @@ api.get('/analyze/cache-status/:code', async (c) => {
   } catch (error) {
     console.error('Cache status check error:', error);
     return c.json({ success: true, cached: false, pending: false });
+  }
+});
+
+// ============ 强制重新分析 ============
+// 跳过缓存，强制执行新的分析
+api.post('/analyze/force-reanalyze', optionalAuthMiddleware(), async (c) => {
+  try {
+    const body = await c.req.json<StartAnalysisRequest>();
+    
+    if (!body.companyCode) {
+      return c.json({ success: false, error: '请提供股票代码' }, 400);
+    }
+
+    const userId = c.get('userId') || null;
+    const reportType = body.reportType || 'annual';
+    
+    // 清除该股票的缓存标记（如果存在）
+    if (c.env.CACHE) {
+      const cacheKey = `shared:analysis:${body.companyCode}:${reportType}`;
+      const pendingKey = `pending:analysis:${body.companyCode}:${reportType}`;
+      await c.env.CACHE.delete(cacheKey);
+      await c.env.CACHE.delete(pendingKey);
+      console.log(`[Force Reanalyze] Cleared cache for ${body.companyCode}`);
+    }
+
+    // 创建服务实例
+    const vectorEngine = createVectorEngineService(c.env.VECTORENGINE_API_KEY);
+    const tushare = createTushareService({
+      token: c.env.TUSHARE_TOKEN,
+      cache: c.env.CACHE,
+    });
+
+    // 获取公司名称
+    let companyName = body.companyName;
+    if (!companyName) {
+      if (c.env.DB) {
+        const stockDB = createStockDBService({ db: c.env.DB });
+        const localStock = await stockDB.getStockByCode(body.companyCode);
+        companyName = localStock?.name;
+      }
+      if (!companyName) {
+        const stockInfo = await tushare.getStockBasic(body.companyCode);
+        companyName = stockInfo?.name || body.companyCode;
+      }
+    }
+
+    // 创建新的分析记录
+    let reportId: number;
+    let reportsService: ReturnType<typeof createReportsService> | null = null;
+    
+    if (c.env.DB && c.env.CACHE) {
+      reportsService = createReportsService(c.env.DB, c.env.CACHE);
+      reportId = await reportsService.createReport(
+        body.companyCode,
+        companyName,
+        reportType,
+        userId,
+        body.reportPeriod
+      );
+      
+      // 标记正在分析
+      const pendingKey = `pending:analysis:${body.companyCode}:${reportType}`;
+      await c.env.CACHE.put(pendingKey, String(reportId), { expirationTtl: 600 });
+    } else {
+      reportId = Date.now();
+    }
+
+    const cache = c.env.CACHE;
+    const db = c.env.DB;
+    const vectorEngineApiKey = c.env.VECTORENGINE_API_KEY;
+    const currentReportsService = reportsService;
+
+    // 创建编排器
+    const orchestrator = createOrchestrator({
+      vectorEngine,
+      tushare,
+      onProgress: async (progress) => {
+        if (currentReportsService) {
+          await currentReportsService.updateProgress(reportId, progress);
+          if (progress.percentage > 0 && progress.percentage < 100) {
+            await currentReportsService.updateStatus(reportId, 'processing');
+          }
+        } else {
+          await cache.put(
+            `analysis:${reportId}`,
+            JSON.stringify({
+              companyCode: body.companyCode,
+              companyName,
+              status: 'processing',
+              progress,
+            }),
+            { expirationTtl: 3600 }
+          );
+        }
+      },
+    });
+
+    // 执行分析任务
+    const analysisTask = (async () => {
+      try {
+        if (currentReportsService) {
+          await currentReportsService.updateStatus(reportId, 'processing');
+        }
+
+        console.log(`[Force Reanalyze] Starting analysis for ${body.companyCode}, includeBusinessModel: true`);
+        
+        const result = await orchestrator.analyze({
+          companyCode: body.companyCode,
+          companyName: companyName!,
+          reportType: body.reportType || 'annual',
+          reportPeriod: body.reportPeriod,
+          includeBusinessModel: true,  // 强制包含商业模式分析
+          includeForecast: true,       // 强制包含业绩预测
+        });
+
+        console.log(`[Force Reanalyze] Analysis completed, businessModelResult: ${result.businessModelResult ? 'present' : 'missing'}`);
+
+        if (currentReportsService) {
+          await currentReportsService.saveResult(reportId, result);
+          
+          // 更新缓存
+          const cacheKey = `shared:analysis:${body.companyCode}:${body.reportType || 'annual'}`;
+          await cache.put(cacheKey, String(reportId), { expirationTtl: 86400 });
+          
+          const pendingKey = `pending:analysis:${body.companyCode}:${body.reportType || 'annual'}`;
+          await cache.delete(pendingKey);
+          
+          console.log(`[Force Reanalyze] Analysis ${reportId} saved and cached`);
+          
+          // 预生成漫画
+          try {
+            const comicService = createComicService(vectorEngineApiKey);
+            const reportData = { 
+              ...result, 
+              companyName: companyName,
+              companyCode: body.companyCode,
+            } as Partial<AnalysisReport>;
+            
+            const comicResult = await comicService.generateComic(reportData);
+            
+            if (comicResult.success && comicResult.comic && db) {
+              const processedPanels = await Promise.all(
+                comicResult.comic.panels.map(async (panel, index) => {
+                  const imageUrl = panel.imageUrl;
+                  if (imageUrl && imageUrl.startsWith('data:image/')) {
+                    const imageKey = `comic:${reportId}:panel:${index}`;
+                    try {
+                      await cache.put(imageKey, imageUrl, { expirationTtl: 604800 });
+                      return { ...panel, imageUrl: `kv:${imageKey}`, imageBase64Stored: true };
+                    } catch (kvError) {
+                      return { ...panel, imageUrl: `https://via.placeholder.com/512x512/1a1a2e/d4af37?text=Panel+${index + 1}` };
+                    }
+                  }
+                  return panel;
+                })
+              );
+              
+              await db.prepare(`
+                INSERT INTO comic_reports (report_id, user_id, company_code, company_name, style, summary, panels_json, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
+              `).bind(
+                reportId,
+                null,
+                body.companyCode,
+                companyName,
+                comicResult.comic.style || 'business',
+                comicResult.comic.summary || '',
+                JSON.stringify({ ...processedPanels.map((p, i) => ({ ...p, order: i + 1 })) })
+              ).run();
+              
+              await currentReportsService.updateComicStatus(reportId, 'completed');
+            }
+          } catch (comicError) {
+            console.error(`[Force Reanalyze] Comic generation error:`, comicError);
+          }
+        } else {
+          await cache.put(
+            `analysis:${reportId}`,
+            JSON.stringify({ ...result, status: 'completed' }),
+            { expirationTtl: 3600 }
+          );
+        }
+        
+        console.log(`[Force Reanalyze] Completed for report ${reportId}`);
+      } catch (error) {
+        console.error(`[Force Reanalyze] Failed for report ${reportId}:`, error);
+        
+        const errorMessage = error instanceof Error ? error.message : '分析过程出错';
+        
+        if (currentReportsService) {
+          await currentReportsService.markFailed(reportId, errorMessage);
+          const pendingKey = `pending:analysis:${body.companyCode}:${body.reportType || 'annual'}`;
+          await cache.delete(pendingKey);
+        } else {
+          await cache.put(
+            `analysis:${reportId}`,
+            JSON.stringify({ status: 'failed', error: errorMessage }),
+            { expirationTtl: 3600 }
+          );
+        }
+      }
+    })();
+
+    c.executionCtx.waitUntil(analysisTask);
+
+    if (!reportsService) {
+      await c.env.CACHE.put(
+        `analysis:${reportId}`,
+        JSON.stringify({
+          companyCode: body.companyCode,
+          companyName,
+          status: 'processing',
+          progress: { currentPhase: '初始化', completedAgents: [], totalAgents: 11, percentage: 0 },
+        }),
+        { expirationTtl: 3600 }
+      );
+    }
+
+    return c.json({
+      success: true,
+      reportId,
+      estimatedTime: 60,
+      message: '强制重新分析已开始',
+      forceReanalyze: true,
+    });
+  } catch (error) {
+    console.error('Force reanalyze error:', error);
+    return c.json({ success: false, error: '启动重新分析失败' }, 500);
   }
 });
 

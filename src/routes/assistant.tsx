@@ -1,0 +1,727 @@
+import { Hono } from 'hono';
+import type { Bindings } from '../types';
+import { createTushareService } from '../services/tushare';
+
+const assistant = new Hono<{ Bindings: Bindings }>();
+
+// K线数据接口类型
+interface KlineData {
+  ts_code: string;
+  trade_date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  pre_close: number;
+  change: number;
+  pct_chg: number;
+  vol: number;
+  amount: number;
+}
+
+// 股票识别结果
+interface StockMatch {
+  ts_code: string;
+  name: string;
+  symbol: string;
+  industry?: string;
+}
+
+// 数据库Schema信息（用于Text-to-SQL）
+const DB_SCHEMA = `
+数据库包含以下表:
+
+1. stocks (股票基础信息表):
+   - id: 主键
+   - ts_code: Tushare股票代码 (如 600519.SH)
+   - symbol: 股票简码 (如 600519)
+   - name: 股票名称
+   - area: 地区
+   - industry: 所属行业
+   - market: 市场类型 (主板/创业板/科创板)
+   - exchange: 交易所 (SSE上交所/SZSE深交所)
+   - list_date: 上市日期
+   - list_status: 上市状态 (L-上市, D-退市, P-暂停上市)
+   - is_hot: 是否热门股票 (0/1)
+   - search_count: 搜索次数
+
+2. analysis_reports (分析报告表):
+   - id: 主键
+   - company_code: 公司股票代码
+   - company_name: 公司名称
+   - report_type: 报告类型
+   - status: 状态 (pending/completed/failed)
+   - result_json: 完整分析结果JSON
+   - created_at: 创建时间
+
+3. user_favorites (用户收藏表):
+   - id: 主键
+   - user_id: 用户ID
+   - stock_code: 股票代码
+   - stock_name: 股票名称
+   - notes: 用户备注
+   - created_at: 创建时间
+`;
+
+// Text-to-SQL API - 将自然语言转换为SQL并执行
+assistant.post('/query', async (c) => {
+  const { env } = c;
+  const apiKey = env.VECTORENGINE_API_KEY;
+  
+  if (!apiKey) {
+    return c.json({ success: false, error: 'API key not configured' }, 500);
+  }
+  
+  try {
+    const { question, conversationHistory = [] } = await c.req.json();
+    
+    if (!question) {
+      return c.json({ success: false, error: '请输入问题' }, 400);
+    }
+    
+    // 构建Text-to-SQL提示词
+    const systemPrompt = '你是一个专业的金融数据分析SQL专家。用户会用自然语言提问关于股票和财报数据的问题，你需要：\n\n' +
+      '1. 分析用户问题的意图\n' +
+      '2. 生成正确的SQLite SQL查询语句\n' +
+      '3. SQL必须安全（只允许SELECT语句）\n\n' +
+      DB_SCHEMA + '\n\n' +
+      '重要规则：\n' +
+      '- 只生成SELECT查询，禁止INSERT/UPDATE/DELETE\n' +
+      '- 使用SQLite语法\n' +
+      '- 如果问题无法用SQL回答，返回 {"canQuery": false, "reason": "原因"}\n' +
+      '- 如果可以查询，返回 {"canQuery": true, "sql": "SQL语句", "explanation": "查询说明"}\n\n' +
+      '只返回JSON，不要其他内容。';
+
+    // 调用VectorEngine生成SQL
+    const response = await fetch('https://api.vectorengine.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey
+      },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...conversationHistory.slice(-4),
+          { role: 'user', content: question }
+        ],
+        temperature: 0.1,
+        max_tokens: 1000
+      })
+    });
+    
+    const aiResult: any = await response.json();
+    
+    // 检查API错误
+    if (!response.ok || aiResult.error) {
+      const errorMsg = aiResult.error?.message_zh || aiResult.error?.message || 'API服务暂时不可用';
+      console.error('[Assistant API Error]', aiResult.error);
+      
+      // 如果是负载问题，给出友好提示
+      if (response.status === 429 || response.status === 503) {
+        return c.json({
+          success: true,
+          type: 'chat',
+          message: '🔄 AI服务繁忙，请稍后重试。\n\n提示：您也可以尝试更简单的问题，如"有多少只股票"、"列出白酒行业股票"等。'
+        });
+      }
+      throw new Error('AI服务错误: ' + errorMsg);
+    }
+    
+    const aiContent = aiResult.choices?.[0]?.message?.content || '';
+    
+    // 解析AI返回的JSON
+    let parsedResult: any;
+    try {
+      const jsonMatch = aiContent.match(/\{[\s\S]*\}/);
+      parsedResult = jsonMatch ? JSON.parse(jsonMatch[0]) : { canQuery: false, reason: '无法解析AI响应' };
+    } catch (e) {
+      parsedResult = { canQuery: false, reason: '无法解析AI响应' };
+    }
+    
+    if (!parsedResult.canQuery) {
+      return c.json({
+        success: true,
+        type: 'chat',
+        message: parsedResult.reason || '这个问题无法通过数据库查询回答，请尝试其他问题。'
+      });
+    }
+    
+    // 安全检查SQL
+    const sql = parsedResult.sql?.trim() || '';
+    if (!sql.toUpperCase().startsWith('SELECT')) {
+      return c.json({
+        success: false,
+        error: '只允许查询操作'
+      }, 400);
+    }
+    
+    // 执行SQL查询
+    const db = env.DB;
+    const queryResult = await db.prepare(sql).all();
+    
+    return c.json({
+      success: true,
+      type: 'query',
+      sql: sql,
+      explanation: parsedResult.explanation,
+      data: queryResult.results,
+      rowCount: queryResult.results?.length || 0
+    });
+    
+  } catch (error) {
+    console.error('[Assistant Query Error]', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : '查询执行失败'
+    }, 500);
+  }
+});
+
+// 数据解读API - 使用ChatGPT对查询结果进行解读
+assistant.post('/interpret', async (c) => {
+  const { env } = c;
+  const apiKey = env.VECTORENGINE_API_KEY;
+  
+  if (!apiKey) {
+    return c.json({ success: false, error: 'API key not configured' }, 500);
+  }
+  
+  try {
+    const { question, sql, data, explanation } = await c.req.json();
+    
+    // 构建解读提示词
+    const systemPrompt = '你是一个专业的金融数据分析师。用户执行了一个数据库查询，请对查询结果进行专业的解读和分析。\n\n' +
+      '要求：\n' +
+      '1. 用简洁专业的语言解读数据\n' +
+      '2. 指出数据中的关键发现和趋势\n' +
+      '3. 如果适用，给出投资相关的见解（但要声明仅供参考）\n' +
+      '4. 回答要结构化，易于阅读\n' +
+      '5. 使用中文回答';
+
+    const userPrompt = '用户问题: ' + question + '\n\n' +
+      '执行的SQL: ' + sql + '\n\n' +
+      '查询说明: ' + explanation + '\n\n' +
+      '查询结果 (共' + (data?.length || 0) + '条):\n' +
+      JSON.stringify(data?.slice(0, 50), null, 2) + '\n\n' +
+      '请对以上数据进行专业解读。';
+
+    // 调用VectorEngine进行解读
+    const response = await fetch('https://api.vectorengine.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey
+      },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.7,
+        max_tokens: 2000
+      })
+    });
+    
+    const aiResult: any = await response.json();
+    
+    // 检查API错误
+    if (!response.ok || aiResult.error) {
+      console.error('[Interpret API Error]', aiResult.error);
+      // 即使解读失败也返回成功，只是没有解读内容
+      return c.json({
+        success: true,
+        interpretation: '⚠️ AI解读服务暂时繁忙，以上为原始查询结果。'
+      });
+    }
+    
+    const interpretation = aiResult.choices?.[0]?.message?.content || '暂无解读';
+    
+    return c.json({
+      success: true,
+      interpretation
+    });
+    
+  } catch (error) {
+    console.error('[Assistant Interpret Error]', error);
+    // 解读失败不影响主流程
+    return c.json({
+      success: true,
+      interpretation: '⚠️ 解读生成失败，请查看原始数据。'
+    });
+  }
+});
+
+// 股票识别API - 从问题中识别股票代码/名称
+assistant.post('/identify-stocks', async (c) => {
+  const { env } = c;
+  const apiKey = env.VECTORENGINE_API_KEY;
+  
+  if (!apiKey) {
+    return c.json({ success: false, error: 'API key not configured' }, 500);
+  }
+  
+  try {
+    const { question } = await c.req.json();
+    
+    if (!question) {
+      return c.json({ success: false, error: '请输入问题' }, 400);
+    }
+    
+    // 首先尝试从数据库直接匹配股票
+    const db = env.DB;
+    const keywords = question.match(/[\u4e00-\u9fa5]+|[A-Za-z]+|\d{6}/g) || [];
+    
+    let matchedStocks: StockMatch[] = [];
+    
+    // 直接搜索常见股票关键词
+    for (const keyword of keywords) {
+      if (keyword.length >= 2) {
+        const searchResult = await db.prepare(`
+          SELECT ts_code, name, symbol, industry 
+          FROM stocks 
+          WHERE name LIKE ? OR symbol LIKE ? OR ts_code LIKE ?
+          LIMIT 5
+        `).bind(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`).all();
+        
+        if (searchResult.results && searchResult.results.length > 0) {
+          matchedStocks.push(...(searchResult.results as StockMatch[]));
+        }
+      }
+    }
+    
+    // 去重
+    const uniqueStocks = matchedStocks.filter((stock, index, self) =>
+      index === self.findIndex((s) => s.ts_code === stock.ts_code)
+    ).slice(0, 5);
+    
+    // 如果数据库找到了，直接返回
+    if (uniqueStocks.length > 0) {
+      return c.json({
+        success: true,
+        stocks: uniqueStocks,
+        method: 'database'
+      });
+    }
+    
+    // 如果数据库没找到，使用AI识别
+    const systemPrompt = '你是一个股票识别专家。分析用户的问题，识别出其中提到的股票。\n\n' +
+      '返回JSON格式：\n' +
+      '{"stocks": [{"name": "股票名称", "ts_code": "代码.交易所"}]}\n\n' +
+      '交易所后缀：上交所用.SH，深交所用.SZ\n' +
+      '只返回JSON，不要其他内容。';
+    
+    const response = await fetch('https://api.vectorengine.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey
+      },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: question }
+        ],
+        temperature: 0.1,
+        max_tokens: 500
+      })
+    });
+    
+    if (!response.ok) {
+      return c.json({
+        success: true,
+        stocks: [],
+        method: 'none',
+        message: '无法识别股票'
+      });
+    }
+    
+    const aiResult: any = await response.json();
+    const aiContent = aiResult.choices?.[0]?.message?.content || '';
+    
+    try {
+      const jsonMatch = aiContent.match(/\{[\s\S]*\}/);
+      const parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : { stocks: [] };
+      return c.json({
+        success: true,
+        stocks: parsed.stocks || [],
+        method: 'ai'
+      });
+    } catch (e) {
+      return c.json({
+        success: true,
+        stocks: [],
+        method: 'none'
+      });
+    }
+    
+  } catch (error) {
+    console.error('[Identify Stocks Error]', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : '股票识别失败'
+    }, 500);
+  }
+});
+
+// K线数据获取API
+assistant.post('/kline', async (c) => {
+  const { env } = c;
+  const tushareToken = env.TUSHARE_TOKEN;
+  
+  if (!tushareToken) {
+    return c.json({ success: false, error: 'Tushare token not configured' }, 500);
+  }
+  
+  try {
+    const { stocks, startDate, endDate } = await c.req.json();
+    
+    if (!stocks || !Array.isArray(stocks) || stocks.length === 0) {
+      return c.json({ success: false, error: '请提供股票代码' }, 400);
+    }
+    
+    // 限制最多5只股票
+    const stockCodes = stocks.slice(0, 5);
+    
+    // 默认日期范围：最近一年
+    const end = endDate || new Date().toISOString().split('T')[0].replace(/-/g, '');
+    const oneYearAgo = new Date();
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+    const start = startDate || oneYearAgo.toISOString().split('T')[0].replace(/-/g, '');
+    
+    const tushare = createTushareService({ 
+      token: tushareToken,
+      cache: env.KV 
+    });
+    
+    // 并行获取多只股票的K线数据
+    const klinePromises = stockCodes.map(async (code: string) => {
+      try {
+        const dailyData = await tushare.getDailyData(code, start, end);
+        return {
+          ts_code: code,
+          success: true,
+          data: dailyData.map((d: any) => ({
+            trade_date: d.trade_date,
+            open: d.open,
+            high: d.high,
+            low: d.low,
+            close: d.close,
+            pct_chg: d.pct_chg,
+            vol: d.vol,
+            amount: d.amount
+          }))
+        };
+      } catch (error) {
+        console.error(`[Kline Error] ${code}:`, error);
+        return {
+          ts_code: code,
+          success: false,
+          error: error instanceof Error ? error.message : '获取失败',
+          data: []
+        };
+      }
+    });
+    
+    const results = await Promise.all(klinePromises);
+    
+    return c.json({
+      success: true,
+      dateRange: { start, end },
+      stocks: results
+    });
+    
+  } catch (error) {
+    console.error('[Kline API Error]', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'K线数据获取失败'
+    }, 500);
+  }
+});
+
+// 股票走势AI解读API
+assistant.post('/analyze-trend', async (c) => {
+  const { env } = c;
+  const apiKey = env.VECTORENGINE_API_KEY;
+  
+  if (!apiKey) {
+    return c.json({ success: false, error: 'API key not configured' }, 500);
+  }
+  
+  try {
+    const { stocks, klineData, question } = await c.req.json();
+    
+    if (!klineData || klineData.length === 0) {
+      return c.json({ success: false, error: '无K线数据' }, 400);
+    }
+    
+    // 构建走势分析提示词
+    const systemPrompt = '你是一个专业的股票技术分析师。请对以下股票的K线走势进行专业分析。\n\n' +
+      '分析要求：\n' +
+      '1. 整体走势判断（上涨/下跌/震荡）\n' +
+      '2. 关键支撑位和压力位\n' +
+      '3. 成交量变化分析\n' +
+      '4. 技术形态识别（如有）\n' +
+      '5. 多只股票对比分析（如适用）\n' +
+      '6. 短期走势预判（仅供参考）\n\n' +
+      '注意：所有分析仅供参考，不构成投资建议。';
+    
+    // 准备数据摘要（最近30个交易日）
+    const dataSummary = klineData.map((stock: any) => {
+      const recentData = (stock.data || []).slice(0, 30);
+      if (recentData.length === 0) return null;
+      
+      const closes = recentData.map((d: any) => d.close);
+      const vols = recentData.map((d: any) => d.vol);
+      const pctChgs = recentData.map((d: any) => d.pct_chg);
+      
+      const latest = recentData[0];
+      const oldest = recentData[recentData.length - 1];
+      const periodChange = ((latest.close - oldest.close) / oldest.close * 100).toFixed(2);
+      
+      return {
+        code: stock.ts_code,
+        latest_date: latest.trade_date,
+        latest_close: latest.close,
+        period_change: periodChange + '%',
+        high_30d: Math.max(...closes).toFixed(2),
+        low_30d: Math.min(...closes).toFixed(2),
+        avg_vol_30d: Math.round(vols.reduce((a: number, b: number) => a + b, 0) / vols.length),
+        max_daily_chg: Math.max(...pctChgs.map(Math.abs)).toFixed(2) + '%',
+        data_points: recentData.length
+      };
+    }).filter(Boolean);
+    
+    const userPrompt = '用户问题: ' + (question || '请分析这些股票的走势') + '\n\n' +
+      '股票列表: ' + stocks.map((s: any) => `${s.name}(${s.ts_code})`).join(', ') + '\n\n' +
+      '近30个交易日数据摘要:\n' + JSON.stringify(dataSummary, null, 2) + '\n\n' +
+      '请进行专业的技术分析和走势解读。';
+    
+    const response = await fetch('https://api.vectorengine.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey
+      },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.7,
+        max_tokens: 2000
+      })
+    });
+    
+    if (!response.ok) {
+      const errorData: any = await response.json();
+      console.error('[Trend Analysis API Error]', errorData);
+      return c.json({
+        success: true,
+        analysis: '⚠️ AI分析服务暂时繁忙，请稍后重试。\n\n您可以先查看图表中的走势数据。'
+      });
+    }
+    
+    const aiResult: any = await response.json();
+    const analysis = aiResult.choices?.[0]?.message?.content || '暂无分析';
+    
+    return c.json({
+      success: true,
+      analysis,
+      dataSummary
+    });
+    
+  } catch (error) {
+    console.error('[Trend Analysis Error]', error);
+    return c.json({
+      success: true,
+      analysis: '⚠️ 走势分析生成失败，请查看图表数据。'
+    });
+  }
+});
+
+// 综合股票问答API - 智能判断意图并执行
+assistant.post('/smart-query', async (c) => {
+  const { env } = c;
+  const apiKey = env.VECTORENGINE_API_KEY;
+  const tushareToken = env.TUSHARE_TOKEN;
+  
+  if (!apiKey) {
+    return c.json({ success: false, error: 'API key not configured' }, 500);
+  }
+  
+  try {
+    const { question, conversationHistory = [] } = await c.req.json();
+    
+    if (!question) {
+      return c.json({ success: false, error: '请输入问题' }, 400);
+    }
+    
+    // 判断问题类型
+    const isKlineQuery = /走势|K线|行情|涨跌|对比|比较|价格|股价|趋势/i.test(question);
+    const isStockQuery = /股票|上市|行业|热门|收藏/i.test(question);
+    
+    // 如果是K线/走势相关问题
+    if (isKlineQuery && tushareToken) {
+      // 1. 识别股票 - 先移除常见非股票关键词，再提取可能的股票名称
+      const db = env.DB;
+      const excludePatterns = /(走势|行情|涨跌|对比|比较|价格|股价|趋势|分析|怎么样|如何|最近|今天|昨天|表现|和|与|的|了|吗)/g;
+      const cleanQuestion = question.replace(excludePatterns, ' ');
+      const keywords = (cleanQuestion.match(/[\u4e00-\u9fa5]{2,}|[A-Za-z]+|\d{6}/g) || [])
+        .filter(kw => kw.length >= 2 && kw.length <= 10);
+      
+      console.log('[Smart Query] cleanQuestion:', cleanQuestion, 'keywords:', keywords);
+      
+      let matchedStocks: StockMatch[] = [];
+      for (const keyword of keywords) {
+        const searchResult = await db.prepare(`
+          SELECT ts_code, name, symbol, industry 
+          FROM stocks 
+          WHERE name LIKE ? OR symbol LIKE ? OR ts_code LIKE ?
+          LIMIT 3
+        `).bind(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`).all();
+        
+        if (searchResult.results && searchResult.results.length > 0) {
+          matchedStocks.push(...(searchResult.results as StockMatch[]));
+        }
+      }
+      
+      // 去重并限制数量
+      const uniqueStocks = matchedStocks.filter((stock, index, self) =>
+        index === self.findIndex((s) => s.ts_code === stock.ts_code)
+      ).slice(0, 5);
+      
+      console.log('[Smart Query] matched stocks:', uniqueStocks.length);
+      
+      if (uniqueStocks.length > 0) {
+        // 2. 获取K线数据
+        const tushare = createTushareService({ 
+          token: tushareToken,
+          cache: env.KV 
+        });
+        
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        const startDate = oneYearAgo.toISOString().split('T')[0].replace(/-/g, '');
+        const endDate = new Date().toISOString().split('T')[0].replace(/-/g, '');
+        
+        const klinePromises = uniqueStocks.map(async (stock) => {
+          try {
+            const dailyData = await tushare.getDailyData(stock.ts_code, startDate, endDate);
+            return {
+              ts_code: stock.ts_code,
+              name: stock.name,
+              success: true,
+              data: dailyData.slice(0, 250) // 最近一年约250个交易日
+            };
+          } catch (error) {
+            return {
+              ts_code: stock.ts_code,
+              name: stock.name,
+              success: false,
+              data: []
+            };
+          }
+        });
+        
+        const klineResults = await Promise.all(klinePromises);
+        
+        // 3. AI分析走势
+        let analysis = '';
+        try {
+          const trendResponse = await fetch(new URL('/api/assistant/analyze-trend', c.req.url).toString(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              stocks: uniqueStocks,
+              klineData: klineResults,
+              question
+            })
+          });
+          // 由于是内部调用可能有问题，直接在这里生成分析
+        } catch (e) {
+          // 内部调用失败，直接用AI分析
+        }
+        
+        // 直接调用AI进行分析
+        const dataSummary = klineResults.map((stock: any) => {
+          const recentData = (stock.data || []).slice(0, 30);
+          if (recentData.length === 0) return null;
+          
+          const closes = recentData.map((d: any) => d.close);
+          const latest = recentData[0];
+          const oldest = recentData[recentData.length - 1];
+          
+          return {
+            name: stock.name,
+            code: stock.ts_code,
+            latest_close: latest?.close,
+            period_change: oldest?.close ? ((latest.close - oldest.close) / oldest.close * 100).toFixed(2) + '%' : 'N/A'
+          };
+        }).filter(Boolean);
+        
+        // 调用AI分析
+        const analysisResponse = await fetch('https://api.vectorengine.ai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + apiKey
+          },
+          body: JSON.stringify({
+            model: 'gemini-2.5-flash',
+            messages: [
+              { 
+                role: 'system', 
+                content: '你是专业股票分析师。简要分析股票走势，包括：1)整体趋势 2)涨跌幅对比 3)简短预判(仅供参考)。回答控制在300字内。' 
+              },
+              { 
+                role: 'user', 
+                content: '问题: ' + question + '\n数据: ' + JSON.stringify(dataSummary) 
+              }
+            ],
+            temperature: 0.7,
+            max_tokens: 1000
+          })
+        });
+        
+        if (analysisResponse.ok) {
+          const analysisResult: any = await analysisResponse.json();
+          analysis = analysisResult.choices?.[0]?.message?.content || '';
+        }
+        
+        return c.json({
+          success: true,
+          type: 'kline',
+          stocks: uniqueStocks,
+          klineData: klineResults,
+          analysis,
+          dateRange: { startDate, endDate }
+        });
+      }
+    }
+    
+    // 默认走Text-to-SQL流程
+    const sqlResponse = await fetch(new URL('/api/assistant/query', c.req.url).toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, conversationHistory })
+    });
+    
+    const sqlResult = await sqlResponse.json();
+    return c.json(sqlResult);
+    
+  } catch (error) {
+    console.error('[Smart Query Error]', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : '查询失败'
+    }, 500);
+  }
+});
+
+export default assistant;
