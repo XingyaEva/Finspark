@@ -37,7 +37,7 @@ app.get('/', (c) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Genspark 财报分析系统</title>
+    <title>Finspark 投资分析系统</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
@@ -84,7 +84,7 @@ app.get('/', (c) => {
         <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
             <div class="flex items-center space-x-3">
                 <i class="fas fa-chart-line text-2xl gold-text"></i>
-                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+                <span class="text-xl font-bold gold-gradient">Finspark 投资分析</span>
             </div>
             <div class="flex items-center space-x-6">
                 <a href="/" class="text-gray-400 hover:text-white transition">首页</a>
@@ -231,7 +231,7 @@ app.get('/', (c) => {
 
     <footer class="border-t border-gray-800 py-8">
         <div class="max-w-7xl mx-auto px-4 text-center text-gray-500 text-sm">
-            <p>© 2024 Genspark 财报分析系统 | Powered by VectorEngine AI</p>
+            <p>© 2024 Finspark 投资分析系统 | Powered by VectorEngine AI</p>
         </div>
     </footer>
 
@@ -629,7 +629,7 @@ app.get('/analysis', (c) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>财报分析 - Genspark</title>
+    <title>投资分析 - Finspark</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -679,7 +679,7 @@ app.get('/analysis', (c) => {
         <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
             <a href="/" class="flex items-center space-x-3">
                 <i class="fas fa-chart-line text-2xl gold-text"></i>
-                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+                <span class="text-xl font-bold gold-gradient">Finspark 投资分析</span>
             </a>
             <div class="flex items-center space-x-4">
                 <button id="favoriteBtn" class="btn-outline px-4 py-2 rounded-lg hidden">
@@ -1279,7 +1279,7 @@ app.get('/analysis', (c) => {
                 
                 <!-- 页脚版权信息 -->
                 <div class="text-center text-gray-500 text-sm mt-8 mb-4">
-                    <p>© 2025 Genspark 财报分析系统 · 示例报告基于 Tushare 数据</p>
+                    <p>© 2025 Finspark 投资分析系统 · 示例报告基于 Tushare 数据</p>
                 </div>
             </div>
         </div>
@@ -5169,7 +5169,7 @@ app.get('/analysis', (c) => {
                         </div>
                     \` : ''}
                     <div class="text-xs text-gray-500">
-                        <i class="fas fa-magic mr-1"></i>由 Genspark AI 生成 | 共 \${panelCount} 格漫画
+                        <i class="fas fa-magic mr-1"></i>由 Finspark AI 生成 | 共 \${panelCount} 格漫画
                     </div>
                 </div>
             \`;
@@ -5374,7 +5374,7 @@ app.get('/my-reports', (c) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>我的报告 - Genspark 财报分析</title>
+    <title>我的报告 - Finspark 投资分析</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -5391,7 +5391,7 @@ app.get('/my-reports', (c) => {
         <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
             <a href="/" class="flex items-center space-x-3">
                 <i class="fas fa-chart-line text-2xl gold-text"></i>
-                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+                <span class="text-xl font-bold gold-gradient">Finspark 投资分析</span>
             </a>
             <div class="flex items-center space-x-6">
                 <a href="/" class="text-gray-400 hover:text-white">首页</a>
@@ -5528,7 +5528,7 @@ app.get('/favorites', (c) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>我的收藏 - Genspark 财报分析</title>
+    <title>我的收藏 - Finspark 投资分析</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -5545,7 +5545,7 @@ app.get('/favorites', (c) => {
         <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
             <a href="/" class="flex items-center space-x-3">
                 <i class="fas fa-chart-line text-2xl gold-text"></i>
-                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+                <span class="text-xl font-bold gold-gradient">Finspark 投资分析</span>
             </a>
             <div class="flex items-center space-x-6">
                 <a href="/" class="text-gray-400 hover:text-white">首页</a>
@@ -5664,7 +5664,7 @@ app.get('/model-test', (c) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>模型对比测试 - Genspark 财报分析</title>
+    <title>模型对比测试 - Finspark 投资分析</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
@@ -5703,7 +5703,7 @@ app.get('/model-test', (c) => {
         <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
             <div class="flex items-center space-x-3">
                 <i class="fas fa-chart-line text-2xl gold-text"></i>
-                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+                <span class="text-xl font-bold gold-gradient">Finspark 投资分析</span>
             </div>
             <div class="flex items-center space-x-6">
                 <a href="/" class="text-gray-400 hover:text-white">首页</a>

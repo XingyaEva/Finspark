@@ -79,7 +79,7 @@ export function generatePrintableReport(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${options.companyName} 财报分析报告 - Genspark</title>
+  <title>${options.companyName} 财报分析报告 - Finspark</title>
   <style>
     * {
       margin: 0;
@@ -505,7 +505,7 @@ export function generatePrintableReport(
 </head>
 <body>
   <div class="header">
-    <div class="logo">📊 Genspark 财报分析专业报告</div>
+    <div class="logo">📊 Finspark 财报分析专业报告</div>
     <h1>${options.companyName} (${options.companyCode})</h1>
     <div class="meta">
       财报分析报告 | 报告期: ${options.reportPeriod || '最新财报'} | 生成日期: ${options.reportDate}
@@ -1588,7 +1588,7 @@ export function generatePrintableReport(
   <!-- 免责声明 -->
   <div class="disclaimer">
     <strong>⚠️ 重要免责声明</strong>
-    <p>本报告由 Genspark AI 财报分析系统自动生成，仅供投资参考，不构成任何投资建议。</p>
+    <p>本报告由 Finspark AI 财报分析系统自动生成，仅供投资参考，不构成任何投资建议。</p>
     <ul>
       <li>本报告基于公开财务数据进行分析，不保证数据的完整性和准确性</li>
       <li>投资决策应结合个人风险承受能力和投资目标</li>
@@ -1598,9 +1598,9 @@ export function generatePrintableReport(
   </div>
 
   <div class="footer">
-    <p>本报告由 Genspark AI 财报分析系统自动生成</p>
+    <p>本报告由 Finspark AI 财报分析系统自动生成</p>
     <p>报告仅供参考，不构成投资建议。投资有风险，入市需谨慎。</p>
-    <p>© ${new Date().getFullYear()} Genspark Financial Analysis | 生成时间: ${new Date().toLocaleString('zh-CN')}</p>
+    <p>© ${new Date().getFullYear()} Finspark Financial Analysis | 生成时间: ${new Date().toLocaleString('zh-CN')}</p>
   </div>
 </body>
 </html>
