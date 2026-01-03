@@ -1,0 +1,545 @@
+// 多模型路由服务 - 支持 Gemini 和 GPT 模型并行调用
+// 实现 A/B 测试、指标采集和模型对比评估
+
+export interface ModelConfig {
+  id: string;
+  name: string;
+  provider: 'google' | 'openai';
+  modelId: string;
+  maxTokens: number;
+  temperature: number;
+  costPerInputToken: number;  // USD per 1K tokens
+  costPerOutputToken: number; // USD per 1K tokens
+  description: string;
+}
+
+// 支持的模型配置
+export const SUPPORTED_MODELS: Record<string, ModelConfig> = {
+  'gemini-2.5-pro': {
+    id: 'gemini-2.5-pro',
+    name: 'Gemini 2.5 Pro',
+    provider: 'google',
+    modelId: 'gemini-2.5-pro',
+    maxTokens: 16384,
+    temperature: 0.3,
+    costPerInputToken: 0.00125,  // $1.25 per 1M input
+    costPerOutputToken: 0.005,   // $5 per 1M output
+    description: 'Google 最新模型，擅长复杂推理和长文本'
+  },
+  'gpt-4.1': {
+    id: 'gpt-4.1',
+    name: 'GPT-4.1',
+    provider: 'openai',
+    modelId: 'gpt-4.1',
+    maxTokens: 16384,
+    temperature: 0.3,
+    costPerInputToken: 0.002,    // $2 per 1M input
+    costPerOutputToken: 0.008,   // $8 per 1M output
+    description: 'OpenAI 旗舰模型，综合能力强'
+  },
+  'gpt-4o-mini': {
+    id: 'gpt-4o-mini',
+    name: 'GPT-4o Mini',
+    provider: 'openai',
+    modelId: 'gpt-4o-mini-2025-08-07',
+    maxTokens: 16384,
+    temperature: 0.3,
+    costPerInputToken: 0.00015,  // $0.15 per 1M input
+    costPerOutputToken: 0.0006,  // $0.6 per 1M output
+    description: 'OpenAI 轻量模型，速度快成本低'
+  }
+};
+
+// 模型调用结果
+export interface ModelCallResult {
+  modelId: string;
+  modelName: string;
+  success: boolean;
+  content: string | null;
+  parsedJson: any | null;
+  error: string | null;
+  metrics: ModelMetrics;
+}
+
+// 定量指标
+export interface ModelMetrics {
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  jsonValid: boolean;
+  fieldsCompleteRate: number;
+  responseLength: number;
+}
+
+// 并行调用结果
+export interface ParallelCallResult {
+  agentType: string;
+  prompt: string;
+  results: ModelCallResult[];
+  timestamp: string;
+  bestModel: string | null;
+  evaluation: EvaluationSummary | null;
+}
+
+// 评估摘要
+export interface EvaluationSummary {
+  speedWinner: string;
+  qualityWinner: string;
+  costWinner: string;
+  overallWinner: string;
+  recommendation: string;
+  scores: Record<string, ModelScore>;
+}
+
+// 模型得分
+export interface ModelScore {
+  speed: number;        // 0-100, 越高越好
+  quality: number;      // 0-100, 越高越好
+  cost: number;         // 0-100, 越高越好（成本越低分数越高）
+  completeness: number; // 0-100, JSON 字段完整率
+  overall: number;      // 综合得分
+}
+
+// 模型路由器类
+export class ModelRouter {
+  private baseUrl: string;
+  private apiKey: string;
+
+  constructor(apiKey: string, baseUrl: string = 'https://api.vectorengine.ai/v1') {
+    this.apiKey = apiKey;
+    this.baseUrl = baseUrl;
+  }
+
+  /**
+   * 调用单个模型
+   */
+  async callModel(
+    modelId: string,
+    systemPrompt: string,
+    userPrompt: string,
+    expectedFields?: string[]
+  ): Promise<ModelCallResult> {
+    const config = SUPPORTED_MODELS[modelId];
+    if (!config) {
+      return {
+        modelId,
+        modelName: modelId,
+        success: false,
+        content: null,
+        parsedJson: null,
+        error: `未知模型: ${modelId}`,
+        metrics: this.getEmptyMetrics()
+      };
+    }
+
+    const startTime = Date.now();
+    
+    try {
+      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`
+        },
+        body: JSON.stringify({
+          model: config.modelId,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ],
+          max_tokens: config.maxTokens,
+          temperature: config.temperature
+        })
+      });
+
+      const latencyMs = Date.now() - startTime;
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        return {
+          modelId,
+          modelName: config.name,
+          success: false,
+          content: null,
+          parsedJson: null,
+          error: `API 错误 (${response.status}): ${errorText}`,
+          metrics: {
+            ...this.getEmptyMetrics(),
+            latencyMs
+          }
+        };
+      }
+
+      const data = await response.json() as any;
+      const content = data.choices?.[0]?.message?.content || '';
+      const usage = data.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+
+      // 尝试解析 JSON
+      const { parsedJson, jsonValid } = this.parseJsonContent(content);
+      
+      // 计算字段完整率
+      const fieldsCompleteRate = expectedFields 
+        ? this.calculateFieldsCompleteRate(parsedJson, expectedFields)
+        : (jsonValid ? 100 : 0);
+
+      // 计算成本
+      const costUsd = (usage.prompt_tokens / 1000 * config.costPerInputToken) +
+                      (usage.completion_tokens / 1000 * config.costPerOutputToken);
+
+      return {
+        modelId,
+        modelName: config.name,
+        success: true,
+        content,
+        parsedJson,
+        error: null,
+        metrics: {
+          latencyMs,
+          inputTokens: usage.prompt_tokens,
+          outputTokens: usage.completion_tokens,
+          totalTokens: usage.total_tokens,
+          costUsd,
+          jsonValid,
+          fieldsCompleteRate,
+          responseLength: content.length
+        }
+      };
+    } catch (error) {
+      const latencyMs = Date.now() - startTime;
+      return {
+        modelId,
+        modelName: config.name,
+        success: false,
+        content: null,
+        parsedJson: null,
+        error: error instanceof Error ? error.message : '未知错误',
+        metrics: {
+          ...this.getEmptyMetrics(),
+          latencyMs
+        }
+      };
+    }
+  }
+
+  /**
+   * 并行调用多个模型
+   */
+  async callModelsParallel(
+    modelIds: string[],
+    agentType: string,
+    systemPrompt: string,
+    userPrompt: string,
+    expectedFields?: string[]
+  ): Promise<ParallelCallResult> {
+    console.log(`[ModelRouter] 并行调用 ${modelIds.length} 个模型, Agent: ${agentType}`);
+    
+    const startTime = Date.now();
+    
+    // 并行调用所有模型
+    const promises = modelIds.map(modelId => 
+      this.callModel(modelId, systemPrompt, userPrompt, expectedFields)
+    );
+    
+    const results = await Promise.all(promises);
+    
+    console.log(`[ModelRouter] 并行调用完成, 总耗时: ${Date.now() - startTime}ms`);
+    
+    // 生成评估摘要
+    const evaluation = this.evaluateResults(results);
+    
+    return {
+      agentType,
+      prompt: userPrompt.substring(0, 500) + '...', // 截断保存
+      results,
+      timestamp: new Date().toISOString(),
+      bestModel: evaluation?.overallWinner || null,
+      evaluation
+    };
+  }
+
+  /**
+   * 评估多个模型的结果
+   */
+  private evaluateResults(results: ModelCallResult[]): EvaluationSummary | null {
+    const successResults = results.filter(r => r.success);
+    if (successResults.length === 0) return null;
+
+    const scores: Record<string, ModelScore> = {};
+    
+    // 计算各维度的最值用于归一化
+    const latencies = successResults.map(r => r.metrics.latencyMs);
+    const costs = successResults.map(r => r.metrics.costUsd);
+    const completeness = successResults.map(r => r.metrics.fieldsCompleteRate);
+    
+    const maxLatency = Math.max(...latencies);
+    const minLatency = Math.min(...latencies);
+    const maxCost = Math.max(...costs);
+    const minCost = Math.min(...costs);
+
+    // 计算每个模型的得分
+    for (const result of successResults) {
+      const m = result.metrics;
+      
+      // 速度分数：延迟越低分数越高
+      const speedScore = maxLatency === minLatency ? 100 :
+        100 - ((m.latencyMs - minLatency) / (maxLatency - minLatency) * 100);
+      
+      // 成本分数：成本越低分数越高
+      const costScore = maxCost === minCost ? 100 :
+        100 - ((m.costUsd - minCost) / (maxCost - minCost) * 100);
+      
+      // 质量分数：基于 JSON 有效性和字段完整率
+      const qualityScore = (m.jsonValid ? 50 : 0) + (m.fieldsCompleteRate / 2);
+      
+      // 综合分数：加权平均
+      const overallScore = speedScore * 0.25 + costScore * 0.25 + 
+                          qualityScore * 0.3 + m.fieldsCompleteRate * 0.2;
+
+      scores[result.modelId] = {
+        speed: Math.round(speedScore),
+        quality: Math.round(qualityScore),
+        cost: Math.round(costScore),
+        completeness: Math.round(m.fieldsCompleteRate),
+        overall: Math.round(overallScore)
+      };
+    }
+
+    // 找出各维度的优胜者
+    const speedWinner = this.findWinner(scores, 'speed');
+    const qualityWinner = this.findWinner(scores, 'quality');
+    const costWinner = this.findWinner(scores, 'cost');
+    const overallWinner = this.findWinner(scores, 'overall');
+
+    // 生成推荐
+    const recommendation = this.generateRecommendation(scores, overallWinner);
+
+    return {
+      speedWinner,
+      qualityWinner,
+      costWinner,
+      overallWinner,
+      recommendation,
+      scores
+    };
+  }
+
+  /**
+   * 找出某维度的优胜者
+   */
+  private findWinner(scores: Record<string, ModelScore>, dimension: keyof ModelScore): string {
+    let winner = '';
+    let maxScore = -1;
+    
+    for (const [modelId, score] of Object.entries(scores)) {
+      if (score[dimension] > maxScore) {
+        maxScore = score[dimension];
+        winner = modelId;
+      }
+    }
+    
+    return winner;
+  }
+
+  /**
+   * 生成推荐文本
+   */
+  private generateRecommendation(
+    scores: Record<string, ModelScore>,
+    overallWinner: string
+  ): string {
+    const winnerScore = scores[overallWinner];
+    const winnerConfig = SUPPORTED_MODELS[overallWinner];
+    
+    if (!winnerScore || !winnerConfig) {
+      return '无法生成推荐';
+    }
+
+    const parts = [`推荐使用 **${winnerConfig.name}**`];
+    
+    if (winnerScore.speed >= 80) {
+      parts.push('响应速度快');
+    }
+    if (winnerScore.quality >= 80) {
+      parts.push('输出质量高');
+    }
+    if (winnerScore.cost >= 80) {
+      parts.push('成本效益好');
+    }
+    if (winnerScore.completeness >= 90) {
+      parts.push('字段完整度高');
+    }
+
+    return parts.join('，') + '。';
+  }
+
+  /**
+   * 解析 JSON 内容
+   */
+  private parseJsonContent(content: string): { parsedJson: any; jsonValid: boolean } {
+    try {
+      // 尝试直接解析
+      const parsed = JSON.parse(content);
+      return { parsedJson: parsed, jsonValid: true };
+    } catch {
+      // 尝试从代码块中提取
+      const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+      if (jsonMatch) {
+        try {
+          const parsed = JSON.parse(jsonMatch[1].trim());
+          return { parsedJson: parsed, jsonValid: true };
+        } catch {
+          // 继续尝试其他方法
+        }
+      }
+      
+      // 尝试提取第一个 { 到最后一个 } 之间的内容
+      const start = content.indexOf('{');
+      const end = content.lastIndexOf('}');
+      if (start !== -1 && end > start) {
+        try {
+          const parsed = JSON.parse(content.substring(start, end + 1));
+          return { parsedJson: parsed, jsonValid: true };
+        } catch {
+          // 解析失败
+        }
+      }
+      
+      return { parsedJson: null, jsonValid: false };
+    }
+  }
+
+  /**
+   * 计算字段完整率
+   */
+  private calculateFieldsCompleteRate(parsedJson: any, expectedFields: string[]): number {
+    if (!parsedJson || expectedFields.length === 0) return 0;
+    
+    let presentCount = 0;
+    
+    for (const field of expectedFields) {
+      const value = this.getNestedValue(parsedJson, field);
+      if (value !== undefined && value !== null && value !== '') {
+        presentCount++;
+      }
+    }
+    
+    return (presentCount / expectedFields.length) * 100;
+  }
+
+  /**
+   * 获取嵌套字段值
+   */
+  private getNestedValue(obj: any, path: string): any {
+    const parts = path.split('.');
+    let current = obj;
+    
+    for (const part of parts) {
+      if (current === null || current === undefined) return undefined;
+      current = current[part];
+    }
+    
+    return current;
+  }
+
+  /**
+   * 获取空指标
+   */
+  private getEmptyMetrics(): ModelMetrics {
+    return {
+      latencyMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      costUsd: 0,
+      jsonValid: false,
+      fieldsCompleteRate: 0,
+      responseLength: 0
+    };
+  }
+
+  /**
+   * 保存评估结果到数据库
+   */
+  async saveEvaluation(
+    db: D1Database,
+    reportId: number,
+    result: ParallelCallResult
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    
+    for (const modelResult of result.results) {
+      const m = modelResult.metrics;
+      const score = result.evaluation?.scores[modelResult.modelId];
+      
+      await db.prepare(`
+        INSERT INTO model_evaluations (
+          report_id, agent_type, model_name,
+          latency_ms, input_tokens, output_tokens, cost_usd,
+          json_valid, fields_complete_rate, auto_score,
+          content_preview, error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        reportId,
+        result.agentType,
+        modelResult.modelId,
+        m.latencyMs,
+        m.inputTokens,
+        m.outputTokens,
+        m.costUsd,
+        m.jsonValid ? 1 : 0,
+        m.fieldsCompleteRate,
+        score?.overall || 0,
+        modelResult.content?.substring(0, 500) || null,
+        modelResult.error,
+        now
+      ).run();
+    }
+  }
+
+  /**
+   * 获取模型统计信息
+   */
+  async getModelStatistics(
+    db: D1Database,
+    modelName?: string,
+    agentType?: string
+  ): Promise<any[]> {
+    let sql = `
+      SELECT 
+        model_name,
+        agent_type,
+        COUNT(*) as total_calls,
+        AVG(latency_ms) as avg_latency_ms,
+        AVG(cost_usd) as avg_cost_usd,
+        AVG(auto_score) as avg_auto_score,
+        SUM(CASE WHEN json_valid = 1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as success_rate,
+        AVG(fields_complete_rate) as avg_fields_complete_rate
+      FROM model_evaluations
+      WHERE 1=1
+    `;
+    
+    const params: any[] = [];
+    
+    if (modelName) {
+      sql += ` AND model_name = ?`;
+      params.push(modelName);
+    }
+    
+    if (agentType) {
+      sql += ` AND agent_type = ?`;
+      params.push(agentType);
+    }
+    
+    sql += ` GROUP BY model_name, agent_type ORDER BY model_name, agent_type`;
+    
+    const result = await db.prepare(sql).bind(...params).all();
+    return result.results;
+  }
+}
+
+// 创建路由器实例
+export function createModelRouter(apiKey: string): ModelRouter {
+  return new ModelRouter(apiKey);
+}

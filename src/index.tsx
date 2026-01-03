@@ -6,6 +6,7 @@ import favorites from './routes/favorites';
 import reports from './routes/reports';
 import characters from './routes/characters';
 import assistant from './routes/assistant';
+import modelTest from './routes/modelTest';
 import { assistantPageHtml } from './pages/assistant';
 import type { Bindings } from './types';
 
@@ -21,6 +22,7 @@ app.route('/api/favorites', favorites);
 app.route('/api/reports', reports);
 app.route('/api/characters', characters);
 app.route('/api/assistant', assistant);
+app.route('/api/model-test', modelTest);
 
 // 智能问数助手页面
 app.get('/assistant', (c) => {
@@ -5648,6 +5650,528 @@ app.get('/favorites', (c) => {
         }
         
         loadFavorites();
+    </script>
+</body>
+</html>
+  `);
+});
+
+// ============ 模型对比测试页面 ============
+app.get('/model-test', (c) => {
+  return c.html(`
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模型对比测试 - Genspark 财报分析</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans SC', sans-serif; background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 100%); min-height: 100vh; }
+        .gold-text { color: #d4af37; }
+        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 50%, #d4af37 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        .card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(212, 175, 55, 0.2); border-radius: 12px; }
+        .card:hover { border-color: rgba(212, 175, 55, 0.4); }
+        .btn-gold { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%); color: #0a0a0a; font-weight: 600; transition: all 0.3s ease; }
+        .btn-gold:hover { transform: scale(1.02); box-shadow: 0 5px 20px rgba(212, 175, 55, 0.4); }
+        .btn-gold:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+        .model-card { transition: all 0.3s ease; }
+        .model-card.winner { border-color: #10b981; box-shadow: 0 0 20px rgba(16, 185, 129, 0.3); }
+        .model-card.gemini { border-left: 4px solid #4285f4; }
+        .model-card.gpt { border-left: 4px solid #10a37f; }
+        .select-field { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: white; }
+        .select-field:focus { border-color: #d4af37; outline: none; }
+        .select-field option { background: #1a1a2e; }
+        .textarea-field { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: white; }
+        .textarea-field:focus { border-color: #d4af37; outline: none; }
+        .score-bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; }
+        .score-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
+        .json-viewer { background: rgba(0,0,0,0.3); border-radius: 8px; font-family: monospace; font-size: 12px; max-height: 400px; overflow: auto; }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .tab { cursor: pointer; padding: 8px 16px; border-radius: 8px; }
+        .tab:hover { background: rgba(255,255,255,0.05); }
+        .tab.active { background: rgba(212, 175, 55, 0.2); color: #d4af37; }
+    </style>
+</head>
+<body class="text-white">
+    <!-- 导航栏 -->
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-black/80 backdrop-blur-md border-b border-gray-800">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <i class="fas fa-chart-line text-2xl gold-text"></i>
+                <span class="text-xl font-bold gold-gradient">Genspark 财报分析</span>
+            </div>
+            <div class="flex items-center space-x-6">
+                <a href="/" class="text-gray-400 hover:text-white">首页</a>
+                <a href="/model-test" class="gold-text">模型对比</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="pt-24 pb-16 px-4">
+        <div class="max-w-7xl mx-auto">
+            <div class="flex items-center justify-between mb-8">
+                <h1 class="text-3xl font-bold gold-gradient">
+                    <i class="fas fa-flask mr-3"></i>三模型并行对比测试
+                </h1>
+                <div class="text-sm text-gray-400">
+                    对比 Gemini 2.5 Pro / GPT-4.1 / GPT-4o Mini
+                </div>
+            </div>
+
+            <!-- 测试配置 -->
+            <div class="card p-6 mb-6">
+                <h2 class="text-lg font-semibold mb-4"><i class="fas fa-cog mr-2 gold-text"></i>测试配置</h2>
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-sm text-gray-400 mb-2">选择分析 Agent</label>
+                        <select id="agentSelect" class="select-field w-full px-4 py-3 rounded-lg">
+                            <option value="PROFITABILITY">盈利能力分析 (PROFITABILITY)</option>
+                            <option value="BALANCE_SHEET">资产负债分析 (BALANCE_SHEET)</option>
+                            <option value="CASH_FLOW">现金流分析 (CASH_FLOW)</option>
+                            <option value="EARNINGS_QUALITY">盈利质量分析 (EARNINGS_QUALITY)</option>
+                            <option value="RISK">风险评估 (RISK)</option>
+                            <option value="BUSINESS_INSIGHT">业务洞察 (BUSINESS_INSIGHT)</option>
+                            <option value="PLANNING">分析规划 (PLANNING)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-400 mb-2">测试数据来源</label>
+                        <select id="dataSource" class="select-field w-full px-4 py-3 rounded-lg">
+                            <option value="sample">使用示例数据（贵州茅台）</option>
+                            <option value="custom">自定义数据</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <!-- 自定义数据输入 -->
+                <div id="customDataSection" class="mt-4 hidden">
+                    <label class="block text-sm text-gray-400 mb-2">自定义测试数据 (JSON格式)</label>
+                    <textarea id="customData" class="textarea-field w-full px-4 py-3 rounded-lg h-40" placeholder='{"companyName": "公司名称", "financialData": {...}}'></textarea>
+                </div>
+                
+                <div class="mt-6 flex items-center gap-4">
+                    <button id="runTestBtn" onclick="runTest()" class="btn-gold px-8 py-3 rounded-lg">
+                        <i class="fas fa-play mr-2"></i>开始对比测试
+                    </button>
+                    <div id="testStatus" class="text-sm text-gray-400 hidden">
+                        <i class="fas fa-spinner spinner mr-2"></i>
+                        <span id="statusText">正在并行调用三个模型...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 测试结果 -->
+            <div id="resultsSection" class="hidden">
+                <!-- 评估摘要 -->
+                <div class="card p-6 mb-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-trophy mr-2 gold-text"></i>评估摘要</h2>
+                    <div id="evaluationSummary" class="grid md:grid-cols-4 gap-4">
+                        <!-- 动态填充 -->
+                    </div>
+                    <div id="recommendation" class="mt-4 p-4 bg-green-900/30 border border-green-500/30 rounded-lg hidden">
+                        <i class="fas fa-lightbulb mr-2 text-green-400"></i>
+                        <span id="recommendationText"></span>
+                    </div>
+                </div>
+
+                <!-- 模型对比卡片 -->
+                <div class="grid md:grid-cols-3 gap-6 mb-6" id="modelCards">
+                    <!-- 动态填充 -->
+                </div>
+
+                <!-- 详细指标对比 -->
+                <div class="card p-6 mb-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-chart-bar mr-2 gold-text"></i>详细指标对比</h2>
+                    <div class="grid md:grid-cols-2 gap-6">
+                        <div id="radarChart" style="height: 350px;"></div>
+                        <div id="barChart" style="height: 350px;"></div>
+                    </div>
+                </div>
+
+                <!-- 输出内容对比 -->
+                <div class="card p-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-code mr-2 gold-text"></i>输出内容对比</h2>
+                    <div class="flex gap-2 mb-4" id="outputTabs">
+                        <!-- 动态填充 -->
+                    </div>
+                    <div id="outputContent" class="json-viewer p-4">
+                        <!-- 动态填充 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 历史统计 -->
+            <div class="card p-6 mt-6">
+                <h2 class="text-lg font-semibold mb-4"><i class="fas fa-history mr-2 gold-text"></i>历史统计</h2>
+                <div id="statisticsSection">
+                    <p class="text-gray-400">完成测试后将显示历史统计数据</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // 显示/隐藏自定义数据输入
+        document.getElementById('dataSource').addEventListener('change', function() {
+            const customSection = document.getElementById('customDataSection');
+            customSection.classList.toggle('hidden', this.value !== 'custom');
+        });
+
+        // 当前测试结果
+        let currentResults = null;
+        let currentOutputTab = null;
+
+        // 运行测试
+        async function runTest() {
+            const btn = document.getElementById('runTestBtn');
+            const status = document.getElementById('testStatus');
+            const results = document.getElementById('resultsSection');
+            
+            btn.disabled = true;
+            status.classList.remove('hidden');
+            results.classList.add('hidden');
+            
+            const agentType = document.getElementById('agentSelect').value;
+            const dataSource = document.getElementById('dataSource').value;
+            
+            let endpoint = '/api/model-test/quick-test';
+            let body = { agentType };
+            
+            if (dataSource === 'custom') {
+                const customData = document.getElementById('customData').value;
+                try {
+                    body.testData = JSON.parse(customData);
+                    endpoint = '/api/model-test/compare';
+                } catch (e) {
+                    alert('自定义数据JSON格式错误');
+                    btn.disabled = false;
+                    status.classList.add('hidden');
+                    return;
+                }
+            }
+            
+            try {
+                const token = localStorage.getItem('accessToken');
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': token ? \`Bearer \${token}\` : ''
+                    },
+                    body: JSON.stringify(body)
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentResults = data.result;
+                    displayResults(data.result);
+                    results.classList.remove('hidden');
+                } else {
+                    alert('测试失败: ' + (data.error || '未知错误'));
+                }
+            } catch (error) {
+                alert('请求失败: ' + error.message);
+            } finally {
+                btn.disabled = false;
+                status.classList.add('hidden');
+            }
+        }
+
+        // 显示结果
+        function displayResults(result) {
+            displayEvaluationSummary(result.evaluation);
+            displayModelCards(result.results, result.evaluation);
+            displayCharts(result.results, result.evaluation);
+            displayOutputTabs(result.results);
+        }
+
+        // 显示评估摘要
+        function displayEvaluationSummary(evaluation) {
+            const container = document.getElementById('evaluationSummary');
+            if (!evaluation) {
+                container.innerHTML = '<p class="text-gray-400 col-span-4">无评估数据</p>';
+                return;
+            }
+            
+            const modelNames = {
+                'gemini-2.5-pro': 'Gemini 2.5 Pro',
+                'gpt-4.1': 'GPT-4.1',
+                'gpt-4o-mini': 'GPT-4o Mini'
+            };
+            
+            container.innerHTML = \`
+                <div class="bg-blue-900/30 border border-blue-500/30 rounded-lg p-4">
+                    <div class="text-sm text-blue-400 mb-1">速度最快</div>
+                    <div class="text-lg font-semibold">\${modelNames[evaluation.speedWinner] || evaluation.speedWinner}</div>
+                </div>
+                <div class="bg-purple-900/30 border border-purple-500/30 rounded-lg p-4">
+                    <div class="text-sm text-purple-400 mb-1">质量最优</div>
+                    <div class="text-lg font-semibold">\${modelNames[evaluation.qualityWinner] || evaluation.qualityWinner}</div>
+                </div>
+                <div class="bg-green-900/30 border border-green-500/30 rounded-lg p-4">
+                    <div class="text-sm text-green-400 mb-1">成本最低</div>
+                    <div class="text-lg font-semibold">\${modelNames[evaluation.costWinner] || evaluation.costWinner}</div>
+                </div>
+                <div class="bg-yellow-900/30 border border-yellow-500/30 rounded-lg p-4">
+                    <div class="text-sm text-yellow-400 mb-1">综合推荐</div>
+                    <div class="text-lg font-semibold gold-text">\${modelNames[evaluation.overallWinner] || evaluation.overallWinner}</div>
+                </div>
+            \`;
+            
+            if (evaluation.recommendation) {
+                const recDiv = document.getElementById('recommendation');
+                document.getElementById('recommendationText').textContent = evaluation.recommendation;
+                recDiv.classList.remove('hidden');
+            }
+        }
+
+        // 显示模型卡片
+        function displayModelCards(results, evaluation) {
+            const container = document.getElementById('modelCards');
+            const modelColors = {
+                'gemini-2.5-pro': { class: 'gemini', color: '#4285f4' },
+                'gpt-4.1': { class: 'gpt', color: '#10a37f' },
+                'gpt-4o-mini': { class: 'gpt', color: '#10a37f' }
+            };
+            
+            container.innerHTML = results.map(r => {
+                const isWinner = evaluation?.overallWinner === r.modelId;
+                const mc = modelColors[r.modelId] || { class: '', color: '#888' };
+                const m = r.metrics;
+                const score = evaluation?.scores?.[r.modelId];
+                
+                return \`
+                    <div class="card model-card \${mc.class} \${isWinner ? 'winner' : ''} p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-lg font-semibold">\${r.modelName}</h3>
+                            \${isWinner ? '<span class="bg-green-500 text-white text-xs px-2 py-1 rounded">推荐</span>' : ''}
+                        </div>
+                        
+                        <div class="space-y-3 text-sm">
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">状态</span>
+                                <span class="\${r.success ? 'text-green-400' : 'text-red-400'}">\${r.success ? '成功' : '失败'}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">延迟</span>
+                                <span>\${(m.latencyMs / 1000).toFixed(2)}s</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">Token数</span>
+                                <span>\${m.inputTokens} / \${m.outputTokens}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">成本</span>
+                                <span>$\${m.costUsd.toFixed(4)}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">JSON有效</span>
+                                <span class="\${m.jsonValid ? 'text-green-400' : 'text-red-400'}">\${m.jsonValid ? '是' : '否'}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">字段完整率</span>
+                                <span>\${m.fieldsCompleteRate.toFixed(0)}%</span>
+                            </div>
+                        </div>
+                        
+                        \${score ? \`
+                        <div class="mt-4 pt-4 border-t border-gray-700">
+                            <div class="text-sm text-gray-400 mb-2">综合评分</div>
+                            <div class="text-3xl font-bold" style="color: \${mc.color}">\${score.overall}</div>
+                            <div class="mt-2 space-y-2">
+                                <div>
+                                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                                        <span>速度</span><span>\${score.speed}</span>
+                                    </div>
+                                    <div class="score-bar"><div class="score-fill bg-blue-500" style="width: \${score.speed}%"></div></div>
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                                        <span>质量</span><span>\${score.quality}</span>
+                                    </div>
+                                    <div class="score-bar"><div class="score-fill bg-purple-500" style="width: \${score.quality}%"></div></div>
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                                        <span>成本</span><span>\${score.cost}</span>
+                                    </div>
+                                    <div class="score-bar"><div class="score-fill bg-green-500" style="width: \${score.cost}%"></div></div>
+                                </div>
+                            </div>
+                        </div>
+                        \` : ''}
+                        
+                        \${r.error ? \`<div class="mt-4 p-3 bg-red-900/30 border border-red-500/30 rounded text-sm text-red-400">\${r.error}</div>\` : ''}
+                    </div>
+                \`;
+            }).join('');
+        }
+
+        // 显示图表
+        function displayCharts(results, evaluation) {
+            if (!evaluation?.scores) return;
+            
+            // 雷达图
+            const radarChart = echarts.init(document.getElementById('radarChart'));
+            const radarOption = {
+                backgroundColor: 'transparent',
+                title: { text: '多维度对比', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
+                legend: { bottom: 10, textStyle: { color: '#9ca3af' } },
+                radar: {
+                    indicator: [
+                        { name: '速度', max: 100 },
+                        { name: '质量', max: 100 },
+                        { name: '成本', max: 100 },
+                        { name: '完整度', max: 100 }
+                    ],
+                    axisLine: { lineStyle: { color: 'rgba(212, 175, 55, 0.3)' } },
+                    splitLine: { lineStyle: { color: 'rgba(212, 175, 55, 0.2)' } }
+                },
+                series: [{
+                    type: 'radar',
+                    data: results.filter(r => evaluation.scores[r.modelId]).map(r => {
+                        const s = evaluation.scores[r.modelId];
+                        return {
+                            value: [s.speed, s.quality, s.cost, s.completeness],
+                            name: r.modelName,
+                            areaStyle: { opacity: 0.2 }
+                        };
+                    })
+                }]
+            };
+            radarChart.setOption(radarOption);
+            
+            // 柱状图
+            const barChart = echarts.init(document.getElementById('barChart'));
+            const barOption = {
+                backgroundColor: 'transparent',
+                title: { text: '性能指标', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
+                tooltip: { trigger: 'axis' },
+                legend: { bottom: 10, textStyle: { color: '#9ca3af' } },
+                xAxis: {
+                    type: 'category',
+                    data: ['延迟(s)', '成本($×100)', '完整率(%)'],
+                    axisLabel: { color: '#9ca3af' }
+                },
+                yAxis: { type: 'value', axisLabel: { color: '#9ca3af' } },
+                series: results.map(r => ({
+                    name: r.modelName,
+                    type: 'bar',
+                    data: [
+                        (r.metrics.latencyMs / 1000).toFixed(2),
+                        (r.metrics.costUsd * 100).toFixed(2),
+                        r.metrics.fieldsCompleteRate.toFixed(0)
+                    ]
+                }))
+            };
+            barChart.setOption(barOption);
+        }
+
+        // 显示输出Tab
+        function displayOutputTabs(results) {
+            const tabContainer = document.getElementById('outputTabs');
+            tabContainer.innerHTML = results.map((r, i) => \`
+                <div class="tab \${i === 0 ? 'active' : ''}" onclick="switchOutputTab('\${r.modelId}', this)">
+                    \${r.modelName}
+                </div>
+            \`).join('');
+            
+            if (results.length > 0) {
+                currentOutputTab = results[0].modelId;
+                displayOutputContent(results[0]);
+            }
+        }
+
+        // 切换输出Tab
+        function switchOutputTab(modelId, tabEl) {
+            document.querySelectorAll('#outputTabs .tab').forEach(t => t.classList.remove('active'));
+            tabEl.classList.add('active');
+            
+            const result = currentResults?.results?.find(r => r.modelId === modelId);
+            if (result) {
+                displayOutputContent(result);
+            }
+        }
+
+        // 显示输出内容
+        function displayOutputContent(result) {
+            const container = document.getElementById('outputContent');
+            if (result.parsedJson) {
+                container.innerHTML = '<pre>' + JSON.stringify(result.parsedJson, null, 2) + '</pre>';
+            } else if (result.content) {
+                container.innerHTML = '<pre>' + escapeHtml(result.content) + '</pre>';
+            } else {
+                container.innerHTML = '<p class="text-gray-400">无输出内容</p>';
+            }
+        }
+
+        // HTML转义
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 加载统计数据
+        async function loadStatistics() {
+            try {
+                const token = localStorage.getItem('accessToken');
+                const response = await fetch('/api/model-test/statistics', {
+                    headers: { 'Authorization': token ? \`Bearer \${token}\` : '' }
+                });
+                const data = await response.json();
+                
+                if (data.success && data.statistics?.length > 0) {
+                    displayStatistics(data.statistics);
+                }
+            } catch (error) {
+                console.error('加载统计失败:', error);
+            }
+        }
+
+        // 显示统计
+        function displayStatistics(stats) {
+            const container = document.getElementById('statisticsSection');
+            
+            // 按模型分组
+            const byModel = {};
+            stats.forEach(s => {
+                if (!byModel[s.model_name]) byModel[s.model_name] = [];
+                byModel[s.model_name].push(s);
+            });
+            
+            container.innerHTML = \`
+                <div class="grid md:grid-cols-3 gap-4">
+                    \${Object.entries(byModel).map(([model, data]) => {
+                        const avgLatency = data.reduce((a, d) => a + d.avg_latency_ms, 0) / data.length;
+                        const avgCost = data.reduce((a, d) => a + d.avg_cost_usd, 0) / data.length;
+                        const avgScore = data.reduce((a, d) => a + d.avg_auto_score, 0) / data.length;
+                        const totalCalls = data.reduce((a, d) => a + d.total_calls, 0);
+                        
+                        return \`
+                            <div class="bg-gray-800/50 rounded-lg p-4">
+                                <h4 class="font-semibold mb-2">\${model}</h4>
+                                <div class="text-sm space-y-1 text-gray-400">
+                                    <div>总调用: \${totalCalls}次</div>
+                                    <div>平均延迟: \${(avgLatency/1000).toFixed(2)}s</div>
+                                    <div>平均成本: $\${avgCost.toFixed(4)}</div>
+                                    <div>平均得分: \${avgScore.toFixed(0)}</div>
+                                </div>
+                            </div>
+                        \`;
+                    }).join('')}
+                </div>
+            \`;
+        }
+
+        // 页面加载时尝试加载统计
+        loadStatistics();
     </script>
 </body>
 </html>
