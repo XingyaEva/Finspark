@@ -1023,6 +1023,7 @@ ${JSON.stringify(allResults, null, 2)}
           ann_date: item.ann_date,
           n_income_attr_p: item.n_income_attr_p,  // 归母净利润
           total_revenue: item.total_revenue,      // 营业收入
+          operate_profit: item.operate_profit,    // 营业利润
           basic_eps: item.basic_eps,              // 每股收益
         });
       }
@@ -1040,6 +1041,7 @@ ${JSON.stringify(allResults, null, 2)}
           debt_to_assets: item.debt_to_assets,    // 资产负债率
           netprofit_yoy: item.netprofit_yoy,      // 净利润同比
           or_yoy: item.or_yoy,                    // 营收同比
+          op_yoy: item.op_yoy,                    // 营业利润同比
           eps: item.eps || existing.basic_eps,    // 每股收益
         });
       }
