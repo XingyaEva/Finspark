@@ -6362,13 +6362,29 @@ app.get('/model-test', (c) => {
             status.classList.remove('hidden');
             resultsSection.classList.add('hidden');
             
+            // 进度提示更新
+            const agents = ['分析规划', '盈利能力', '资产负债', '现金流', '盈利质量', '风险评估', '业务洞察'];
+            let currentAgent = 0;
+            const progressInterval = setInterval(() => {
+                currentAgent = (currentAgent + 1) % agents.length;
+                statusText.textContent = '正在测试: ' + agents[currentAgent] + '... (' + (currentAgent + 1) + '/7)';
+            }, 25000); // 每25秒切换提示
+            
             try {
-                statusText.textContent = '正在测试所有 Agent（预计 3-5 分钟）...';
+                statusText.textContent = '正在测试: ' + agents[0] + '... (1/7)';
+                
+                // 设置 5 分钟超时
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
                 
                 const response = await fetch('/api/model-test/full-test', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: controller.signal
                 });
+                
+                clearTimeout(timeoutId);
+                clearInterval(progressInterval);
                 
                 const data = await response.json();
                 
@@ -6380,7 +6396,12 @@ app.get('/model-test', (c) => {
                     alert('全量测试失败: ' + (data.error || '未知错误'));
                 }
             } catch (error) {
-                alert('请求失败: ' + error.message);
+                clearInterval(progressInterval);
+                if (error.name === 'AbortError') {
+                    alert('请求超时（5分钟），请稍后重试');
+                } else {
+                    alert('请求失败: ' + error.message);
+                }
             } finally {
                 btn.disabled = false;
                 status.classList.add('hidden');
