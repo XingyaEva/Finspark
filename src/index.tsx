@@ -2607,8 +2607,25 @@ app.get('/analysis', (c) => {
             // 深度洞察
             document.getElementById('interpretationInsight').textContent = interpretation.insight || '暂无深度洞察';
             
-            // 关注点
-            document.getElementById('interpretationConcerns').textContent = interpretation.concerns || '暂无特别关注点';
+            // 关注点 - 确保永远有有意义的内容
+            let concernsText = interpretation.concerns;
+            if (!concernsText || concernsText === '暂无特别关注点' || concernsText === '详见完整分析报告') {
+                // 从 insight 中提取关注点
+                const insightText = interpretation.insight || '';
+                const riskMatch = insightText.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临)[^。]*。/g);
+                if (riskMatch && riskMatch.length > 0) {
+                    concernsText = riskMatch.slice(0, 2).join(' ');
+                } else {
+                    // 提取最后一句作为总结
+                    const sentences = insightText.split(/[。！？]/).filter(s => s.trim().length > 10);
+                    if (sentences.length >= 1) {
+                        concernsText = sentences.slice(-1)[0] + '。';
+                    } else {
+                        concernsText = '建议持续跟踪该指标变化，结合行业趋势综合判断。';
+                    }
+                }
+            }
+            document.getElementById('interpretationConcerns').textContent = concernsText;
         }
         
         // 显示加载状态
@@ -2630,7 +2647,7 @@ app.get('/analysis', (c) => {
             document.getElementById('interpretationTrendBadge').className = 'px-2 py-0.5 rounded text-xs font-semibold bg-gray-500/20 text-gray-400';
             document.getElementById('interpretationTrendDesc').textContent = '暂无趋势数据';
             document.getElementById('interpretationInsight').textContent = '暂无深度洞察';
-            document.getElementById('interpretationConcerns').textContent = '暂无关注点';
+            document.getElementById('interpretationConcerns').textContent = '当前暂无该指标的解读数据，请尝试分析其他企业。';
         }
         
         // 初始化趋势解读数据
@@ -2797,15 +2814,27 @@ app.get('/analysis', (c) => {
                         trendLabel = '持平';
                     }
                     
-                    // 提取关注点
-                    let concerns = '详见完整分析报告';
+                    // 提取关注点 - 智能提取，永不显示空洞内容
+                    let concerns = '';
                     try {
-                        const concernsMatch = insight.match(/(风险|注意|关注|挑战|压力|隐忧|警惕)[^。]*。/g);
+                        // 优先匹配风险相关句子
+                        const concernsMatch = insight.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|值得注意|可能面临|潜在)[^。]*。/g);
                         if (concernsMatch && concernsMatch.length > 0) {
                             concerns = concernsMatch.slice(0, 2).join(' ');
+                        } else {
+                            // 如果没有明确的风险句，提取最后1-2句作为总结
+                            const sentences = insight.split(/[。！？]/).filter(s => s.trim().length > 10);
+                            if (sentences.length >= 2) {
+                                concerns = sentences.slice(-2).join('。') + '。';
+                            } else if (sentences.length === 1) {
+                                concerns = sentences[0] + '。';
+                            } else {
+                                concerns = '整体表现需持续跟踪，建议关注后续财报变化。';
+                            }
                         }
                     } catch (e) {
                         console.warn('[normalizeInterpretationData] 关注点匹配失败:', e);
+                        concerns = '数据波动需关注，建议结合行业趋势综合判断。';
                     }
                     
                     normalized[key] = {
@@ -2851,6 +2880,23 @@ app.get('/analysis', (c) => {
                         }
                     }
                     
+                    // 从文本中智能提取关注点
+                    let textConcerns = '';
+                    const riskMatch = text.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临)[^。]*。/g);
+                    if (riskMatch && riskMatch.length > 0) {
+                        textConcerns = riskMatch.slice(0, 2).join(' ');
+                    } else {
+                        // 提取最后1-2句作为关注点
+                        const sentences = text.split(/[。！？]/).filter(s => s.trim().length > 10);
+                        if (sentences.length >= 2) {
+                            textConcerns = sentences.slice(-2).join('。') + '。';
+                        } else if (sentences.length === 1) {
+                            textConcerns = sentences[0] + '。';
+                        } else {
+                            textConcerns = '建议持续关注该指标的后续变化趋势。';
+                        }
+                    }
+                    
                     normalized[key] = {
                         latestValue: '--',
                         latestPeriod: '--',
@@ -2861,7 +2907,7 @@ app.get('/analysis', (c) => {
                         trendPeriods: '',
                         peakInfo: '',
                         insight: text,
-                        concerns: '暂无特别关注点'
+                        concerns: textConcerns
                     };
                     return;
                 }
@@ -2927,7 +2973,22 @@ app.get('/analysis', (c) => {
                     trendPeriods: raw.trendPeriods || raw.trend_periods || '',
                     peakInfo: raw.peakInfo || raw.peak_info || '',
                     insight: raw.insight || raw.trend || '暂无深度洞察',
-                    concerns: raw.concerns || '暂无特别关注点'
+                    concerns: raw.concerns && raw.concerns !== '详见完整分析报告' ? raw.concerns : (
+                        // 如果没有关注点，从 insight 中提取
+                        (() => {
+                            const insightText = raw.insight || raw.trend || '';
+                            if (!insightText) return '建议持续关注该指标变化。';
+                            const riskMatch = insightText.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临)[^。]*。/g);
+                            if (riskMatch && riskMatch.length > 0) {
+                                return riskMatch.slice(0, 2).join(' ');
+                            }
+                            const sentences = insightText.split(/[。！？]/).filter(s => s.trim().length > 10);
+                            if (sentences.length >= 1) {
+                                return sentences.slice(-1)[0] + '。';
+                            }
+                            return '建议结合行业趋势综合判断。';
+                        })()
+                    )
                 };
             });
             
