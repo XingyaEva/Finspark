@@ -267,8 +267,8 @@ modelTest.get('/history', async (c) => {
     
     let sql = `
       SELECT 
-        id, report_id, agent_type, model_name,
-        latency_ms, input_tokens, output_tokens, cost_usd,
+        id, report_id, agent_type, model_key as model_name,
+        latency_ms, token_input as input_tokens, token_output as output_tokens, cost_usd,
         json_valid, fields_complete_rate, auto_score,
         created_at
       FROM model_evaluations
@@ -278,7 +278,7 @@ modelTest.get('/history', async (c) => {
     const params: any[] = [];
     
     if (modelName) {
-      sql += ` AND model_name = ?`;
+      sql += ` AND model_key = ?`;
       params.push(modelName);
     }
     

@@ -748,13 +748,13 @@ export class ModelRouter {
       
       await db.prepare(`
         INSERT INTO model_evaluations (
-          report_id, agent_type, model_name,
-          latency_ms, input_tokens, output_tokens, cost_usd,
+          report_id, agent_type, model_key,
+          latency_ms, token_input, token_output, cost_usd,
           json_valid, fields_complete_rate, auto_score,
           data_accuracy, insight_count, risk_identified,
           recommendation_count, key_metrics_count,
           content_score, accuracy_score,
-          content_preview, error_message, created_at
+          raw_response, error_message, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         reportId,
@@ -791,7 +791,7 @@ export class ModelRouter {
   ): Promise<any[]> {
     let sql = `
       SELECT 
-        model_name,
+        model_key as model_name,
         agent_type,
         COUNT(*) as total_calls,
         AVG(latency_ms) as avg_latency_ms,
@@ -806,7 +806,7 @@ export class ModelRouter {
     const params: any[] = [];
     
     if (modelName) {
-      sql += ` AND model_name = ?`;
+      sql += ` AND model_key = ?`;
       params.push(modelName);
     }
     
@@ -815,7 +815,7 @@ export class ModelRouter {
       params.push(agentType);
     }
     
-    sql += ` GROUP BY model_name, agent_type ORDER BY model_name, agent_type`;
+    sql += ` GROUP BY model_key, agent_type ORDER BY model_key, agent_type`;
     
     const result = await db.prepare(sql).bind(...params).all();
     return result.results;
