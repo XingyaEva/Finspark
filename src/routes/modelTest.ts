@@ -306,7 +306,79 @@ modelTest.get('/history', async (c) => {
   }
 });
 
-// 全量 Agent 测试 - 遍历所有 Agent 进行三模型对比
+// 测试单个 Agent（用于前端逐个调用，避免超时）
+modelTest.post('/test-agent', async (c) => {
+  try {
+    const body = await c.req.json();
+    const { agentType } = body;
+    
+    if (!agentType) {
+      return c.json({ success: false, error: '请指定 Agent 类型' }, 400);
+    }
+    
+    // 综合财务测试数据
+    const sampleData = {
+      companyName: '贵州茅台',
+      companyCode: '600519',
+      reportPeriod: '2023年报',
+      financialData: {
+        revenue: { current: 150652000000, previous: 127560000000, growth: '18.1%' },
+        grossProfit: { current: 138600000000, margin: '92.0%' },
+        netProfit: { current: 74734000000, previous: 62716000000, growth: '19.2%', margin: '49.6%' },
+        operatingExpenses: { salesExpense: 4200000000, adminExpense: 8500000000, rdExpense: 620000000 },
+        totalAssets: 285600000000,
+        totalLiabilities: 71400000000,
+        shareholderEquity: 214200000000,
+        currentAssets: 178500000000,
+        currentLiabilities: 65300000000,
+        inventory: 42800000000,
+        receivables: 3200000000,
+        operatingCashFlow: 82500000000,
+        investingCashFlow: -15600000000,
+        financingCashFlow: -45200000000,
+        freeCashFlow: 66900000000,
+        mainBusiness: [
+          { name: '茅台酒', revenue: 135800000000, margin: '94.2%', share: '90.1%' },
+          { name: '系列酒', revenue: 14200000000, margin: '78.5%', share: '9.4%' }
+        ]
+      }
+    };
+    
+    const systemPrompt = AGENT_PROMPTS[agentType as keyof typeof AGENT_PROMPTS];
+    if (!systemPrompt) {
+      return c.json({ success: false, error: `未知的 Agent 类型: ${agentType}` }, 400);
+    }
+    
+    const models = ['gemini-2.5-pro', 'gpt-4.1', 'gpt-5-nano'];
+    const router = createModelRouter(c.env.VECTORENGINE_API_KEY);
+    const userPrompt = `请分析以下财务数据:\n\n${JSON.stringify(sampleData, null, 2)}`;
+    const expectedFields = AGENT_EXPECTED_FIELDS[agentType] || [];
+    
+    console.log(`[ModelTest] 测试单个 Agent: ${agentType}`);
+    
+    const result = await router.callModelsParallel(
+      models,
+      agentType,
+      systemPrompt,
+      userPrompt,
+      expectedFields
+    );
+    
+    return c.json({
+      success: true,
+      agentType,
+      result
+    });
+  } catch (error) {
+    console.error('[ModelTest] 单个 Agent 测试失败:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : '测试失败'
+    }, 500);
+  }
+});
+
+// 全量 Agent 测试 - 遍历所有 Agent 进行三模型对比（可能超时）
 modelTest.post('/full-test', async (c) => {
   try {
     // 示例测试数据（综合财务数据）

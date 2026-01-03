@@ -6362,46 +6362,127 @@ app.get('/model-test', (c) => {
             status.classList.remove('hidden');
             resultsSection.classList.add('hidden');
             
-            // 进度提示更新
-            const agents = ['分析规划', '盈利能力', '资产负债', '现金流', '盈利质量', '风险评估', '业务洞察'];
-            let currentAgent = 0;
-            const progressInterval = setInterval(() => {
-                currentAgent = (currentAgent + 1) % agents.length;
-                statusText.textContent = '正在测试: ' + agents[currentAgent] + '... (' + (currentAgent + 1) + '/7)';
-            }, 25000); // 每25秒切换提示
+            // Agent 列表
+            const agentList = [
+                { id: 'PLANNING', name: '分析规划' },
+                { id: 'PROFITABILITY', name: '盈利能力' },
+                { id: 'BALANCE_SHEET', name: '资产负债' },
+                { id: 'CASH_FLOW', name: '现金流' },
+                { id: 'EARNINGS_QUALITY', name: '盈利质量' },
+                { id: 'RISK', name: '风险评估' },
+                { id: 'BUSINESS_INSIGHT', name: '业务洞察' }
+            ];
+            
+            const agentResults = {};
+            const models = ['gemini-2.5-pro', 'gpt-4.1', 'gpt-5-nano'];
+            const startTime = Date.now();
             
             try {
-                statusText.textContent = '正在测试: ' + agents[0] + '... (1/7)';
+                // 逐个调用每个 Agent，避免整体超时
+                for (let i = 0; i < agentList.length; i++) {
+                    const agent = agentList[i];
+                    statusText.textContent = '正在测试: ' + agent.name + '... (' + (i + 1) + '/' + agentList.length + ')';
+                    
+                    try {
+                        const response = await fetch('/api/model-test/test-agent', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ agentType: agent.id })
+                        });
+                        
+                        const data = await response.json();
+                        if (data.success) {
+                            agentResults[agent.id] = data.result;
+                        }
+                    } catch (agentError) {
+                        console.error('Agent ' + agent.id + ' 测试失败:', agentError);
+                    }
+                }
                 
-                // 设置 5 分钟超时
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
+                const totalTime = Date.now() - startTime;
                 
-                const response = await fetch('/api/model-test/full-test', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    signal: controller.signal
+                // 汇总统计
+                const modelSummary = {};
+                models.forEach(modelId => {
+                    modelSummary[modelId] = {
+                        totalLatency: 0, totalCost: 0, totalScore: 0, successCount: 0,
+                        avgFieldsComplete: 0, avgInsightCount: 0, avgRiskCount: 0,
+                        wins: { speed: 0, quality: 0, cost: 0, overall: 0 },
+                        agentScores: {}
+                    };
                 });
                 
-                clearTimeout(timeoutId);
-                clearInterval(progressInterval);
+                // 汇总各 Agent 结果
+                Object.entries(agentResults).forEach(([agentType, result]) => {
+                    if (!result.evaluation) return;
+                    
+                    // 统计获胜次数
+                    if (result.evaluation.speedWinner) modelSummary[result.evaluation.speedWinner].wins.speed++;
+                    if (result.evaluation.qualityWinner) modelSummary[result.evaluation.qualityWinner].wins.quality++;
+                    if (result.evaluation.costWinner) modelSummary[result.evaluation.costWinner].wins.cost++;
+                    if (result.evaluation.overallWinner) modelSummary[result.evaluation.overallWinner].wins.overall++;
+                    
+                    // 汇总各模型的指标
+                    result.results.forEach(modelResult => {
+                        const modelId = modelResult.modelId;
+                        const metrics = modelResult.metrics;
+                        const score = result.evaluation.scores?.[modelId];
+                        
+                        if (modelResult.success) {
+                            modelSummary[modelId].successCount++;
+                            modelSummary[modelId].totalLatency += metrics.latencyMs;
+                            modelSummary[modelId].totalCost += metrics.costUsd;
+                            modelSummary[modelId].avgFieldsComplete += metrics.fieldsCompleteRate;
+                            modelSummary[modelId].avgInsightCount += metrics.insightCount || 0;
+                            modelSummary[modelId].avgRiskCount += metrics.riskIdentified || 0;
+                            
+                            if (score) {
+                                modelSummary[modelId].totalScore += score.overall;
+                                modelSummary[modelId].agentScores[agentType] = score.overall;
+                            }
+                        }
+                    });
+                });
                 
-                const data = await response.json();
+                // 计算平均值
+                const agentCount = Object.keys(agentResults).length;
+                models.forEach(modelId => {
+                    const summary = modelSummary[modelId];
+                    if (summary.successCount > 0) {
+                        summary.avgFieldsComplete = Math.round(summary.avgFieldsComplete / summary.successCount);
+                        summary.avgInsightCount = Math.round(summary.avgInsightCount / summary.successCount * 10) / 10;
+                        summary.avgRiskCount = Math.round(summary.avgRiskCount / summary.successCount * 10) / 10;
+                    }
+                });
                 
-                if (data.success) {
-                    fullTestResults = data;
-                    displayFullResults(data);
-                    resultsSection.classList.remove('hidden');
-                } else {
-                    alert('全量测试失败: ' + (data.error || '未知错误'));
-                }
+                // 确定综合获胜者
+                let overallWinner = models[0];
+                let maxWins = 0;
+                models.forEach(modelId => {
+                    if (modelSummary[modelId].wins.overall > maxWins) {
+                        maxWins = modelSummary[modelId].wins.overall;
+                        overallWinner = modelId;
+                    }
+                });
+                
+                // 构造结果数据
+                fullTestResults = {
+                    success: true,
+                    summary: {
+                        totalAgents: agentCount,
+                        totalTime,
+                        models: modelSummary,
+                        overallWinner,
+                        testData: { company: '贵州茅台', period: '2023年报' }
+                    },
+                    agentResults
+                };
+                
+                displayFullResults(fullTestResults);
+                resultsSection.classList.remove('hidden');
+                
             } catch (error) {
-                clearInterval(progressInterval);
-                if (error.name === 'AbortError') {
-                    alert('请求超时（5分钟），请稍后重试');
-                } else {
-                    alert('请求失败: ' + error.message);
-                }
+                alert('全量测试失败: ' + error.message);
             } finally {
                 btn.disabled = false;
                 status.classList.add('hidden');
