@@ -5902,7 +5902,7 @@ app.get('/model-test', (c) => {
             const modelNames = {
                 'gemini-2.5-pro': 'Gemini 2.5 Pro',
                 'gpt-4.1': 'GPT-4.1',
-                'gpt-4o-mini': 'GPT-4o Mini'
+                'gpt-5-nano': 'GPT-5 Nano'
             };
             
             container.innerHTML = \`
@@ -5937,7 +5937,7 @@ app.get('/model-test', (c) => {
             const modelColors = {
                 'gemini-2.5-pro': { class: 'gemini', color: '#4285f4' },
                 'gpt-4.1': { class: 'gpt', color: '#10a37f' },
-                'gpt-4o-mini': { class: 'gpt', color: '#10a37f' }
+                'gpt-5-nano': { class: 'gpt', color: '#10a37f' }
             };
             
             container.innerHTML = results.map(r => {

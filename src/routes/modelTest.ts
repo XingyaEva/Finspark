@@ -89,7 +89,7 @@ modelTest.post('/compare', async (c) => {
     const { 
       agentType, 
       testData,
-      models = ['gemini-2.5-pro', 'gpt-4.1', 'gpt-4o-mini']
+      models = ['gemini-2.5-pro', 'gpt-4.1', 'gpt-5-nano']
     } = body;
     
     if (!agentType) {
@@ -198,7 +198,7 @@ modelTest.post('/quick-test', async (c) => {
     const expectedFields = AGENT_EXPECTED_FIELDS[agentType] || [];
     
     const result = await router.callModelsParallel(
-      ['gemini-2.5-pro', 'gpt-4.1', 'gpt-4o-mini'],
+      ['gemini-2.5-pro', 'gpt-4.1', 'gpt-5-nano'],
       agentType,
       systemPrompt,
       userPrompt,

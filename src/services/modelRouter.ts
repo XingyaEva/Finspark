@@ -37,16 +37,16 @@ export const SUPPORTED_MODELS: Record<string, ModelConfig> = {
     costPerOutputToken: 0.008,   // $8 per 1M output
     description: 'OpenAI 旗舰模型，综合能力强'
   },
-  'gpt-4o-mini': {
-    id: 'gpt-4o-mini',
-    name: 'GPT-4o Mini',
+  'gpt-5-nano': {
+    id: 'gpt-5-nano',
+    name: 'GPT-5 Nano',
     provider: 'openai',
-    modelId: 'gpt-4o-mini-2025-08-07',
+    modelId: 'gpt-5-nano-2025-08-07',
     maxTokens: 16384,
     temperature: 0.3,
     costPerInputToken: 0.00015,  // $0.15 per 1M input
     costPerOutputToken: 0.0006,  // $0.6 per 1M output
-    description: 'OpenAI 轻量模型，速度快成本低'
+    description: 'OpenAI 最新轻量模型，性能优化版'
   }
 };
 
