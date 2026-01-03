@@ -1926,9 +1926,12 @@ app.get('/analysis', (c) => {
                 '弱': 'bg-orange-500 text-white',
                 '无': 'bg-red-500 text-white'
             };
-            const moatStrength = summary.moatStrength || '分析中';
-            moatStrengthBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${strengthColors[moatStrength] || 'bg-gray-600 text-white'}\`;
-            moatStrengthBadge.innerHTML = \`<i class="fas fa-shield mr-1"></i>\${moatStrength}\`;
+            // 检查是否有有效的商业模式数据
+            const hasValidData = summary.moatStrength || summary.oneSentence || moatAnalysis.primaryMoat?.type;
+            const moatStrength = hasValidData ? (summary.moatStrength || '待分析') : '点击重新分析';
+            const badgeClass = hasValidData ? (strengthColors[moatStrength] || 'bg-gray-600 text-white') : 'bg-orange-600/50 text-orange-300 cursor-pointer';
+            moatStrengthBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${badgeClass}\`;
+            moatStrengthBadge.innerHTML = hasValidData ? \`<i class="fas fa-shield mr-1"></i>\${moatStrength}\` : \`<i class="fas fa-sync-alt mr-1"></i>\${moatStrength}\`;
             
             // 一句话核心结论
             const oneSentenceEl = document.getElementById('moatOneSentence');
@@ -4331,12 +4334,18 @@ app.get('/analysis', (c) => {
                 return 'bg-cyan-600';
             };
             
-            // 业务趋势徽章
-            const businessTrend = parsedData.businessTrend || parsedData.industryPosition || '数据加载中';
+            // 业务趋势徽章 - 检查是否有有效数据
+            const hasValidInsight = parsedData.businessTrend || parsedData.industryPosition || parsedData.oneSentence || parsedData.coreBusinessContribution;
+            const businessTrend = hasValidInsight ? (parsedData.businessTrend || parsedData.industryPosition || '分析完成') : '点击重新分析';
             const trendBadge = document.getElementById('businessTrendBadge');
             if (trendBadge) {
-                trendBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${getTrendColor(businessTrend)} text-white\`;
-                trendBadge.innerHTML = \`<i class="fas fa-chart-bar mr-1"></i>\${businessTrend}\`;
+                if (hasValidInsight) {
+                    trendBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${getTrendColor(businessTrend)} text-white\`;
+                    trendBadge.innerHTML = \`<i class="fas fa-chart-bar mr-1"></i>\${businessTrend}\`;
+                } else {
+                    trendBadge.className = 'px-4 py-1 rounded-full text-sm font-semibold bg-orange-600/50 text-orange-300 cursor-pointer';
+                    trendBadge.innerHTML = '<i class="fas fa-sync-alt mr-1"></i>点击重新分析';
+                }
             }
             
             const insightContent = document.getElementById('businessInsightContent');
