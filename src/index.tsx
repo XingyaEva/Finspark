@@ -4650,6 +4650,9 @@ app.get('/analysis', (c) => {
             document.getElementById('comicConfigModal').classList.remove('active');
         }
         
+        // 是否强制重新生成的标志
+        let forceRegenerateFlag = false;
+        
         // 开始生成漫画（从配置弹窗触发）
         async function startGenerateComic() {
             // 获取输出格式
@@ -4669,11 +4672,19 @@ app.get('/analysis', (c) => {
                 qualityMode: qualityMode,
                 nanoBanana: window.useNanoBananaMode,
                 promptBuilder: window.usePromptBuilderMode,
-                character: selectedCharacterId
+                character: selectedCharacterId,
+                forceRegenerate: forceRegenerateFlag
             });
             
             hideComicConfigModal();
-            await generateComic();
+            
+            // 如果是强制重新生成，直接执行生成（跳过缓存检查）
+            if (forceRegenerateFlag) {
+                forceRegenerateFlag = false; // 重置标志
+                await executeForceRegenerate();
+            } else {
+                await generateComic();
+            }
         }
         
         // 生成漫画 - 支持IP角色选择和长图文格式
@@ -4784,6 +4795,75 @@ app.get('/analysis', (c) => {
                 console.error('[Comic] Generate error:', error);
                 document.getElementById('comicModal').classList.remove('active');
                 generateComicText();
+            }
+        }
+        
+        // 强制重新生成漫画（忽略缓存）
+        async function forceRegenerateComic() {
+            if (!currentReportId) {
+                alert('请等待分析完成');
+                return;
+            }
+            
+            // 设置强制重新生成标志
+            forceRegenerateFlag = true;
+            
+            // 显示配置弹窗让用户选择模式
+            showComicConfigModal();
+        }
+        
+        // 直接强制重新生成（跳过缓存检查）
+        async function executeForceRegenerate() {
+            if (!currentReportId) return;
+            
+            const modal = document.getElementById('comicModal');
+            modal.classList.add('active');
+            
+            const charName = characterNames[selectedCharacterId] || selectedCharacterId;
+            modal.querySelector('p:last-child').textContent = \`正在重新生成漫画（\${window.useNanoBananaMode ? 'Nano Banana模式' : window.usePromptBuilderMode ? 'Prompt Builder模式' : '标准模式'}），预计需要 2-3 分钟...\`;
+            
+            try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...getAuthHeaders()
+                };
+                
+                const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        style: selectedCharacterSet === 'nezha-movie' ? 'nezha' : 'business',
+                        characterSetId: selectedCharacterSet,
+                        mainCharacterId: selectedCharacterId,
+                        outputFormat: selectedOutputFormat,
+                        forceRegenerate: true, // 强制重新生成
+                        useNanoBanana: window.useNanoBananaMode || false,
+                        usePromptBuilder: window.usePromptBuilderMode || false
+                    })
+                });
+                
+                const data = await response.json();
+                modal.classList.remove('active');
+                
+                if (data.success) {
+                    currentComicData = data.comic;
+                    displayComic(data.comic);
+                    console.log('[Comic] Force regenerated with', data.comic.panels?.length || 0, 'panels');
+                    
+                    // 显示生成统计
+                    if (data.generationStats) {
+                        const stats = data.generationStats;
+                        if (stats.failedPanels > 0) {
+                            alert(\`漫画生成完成！\\n成功: \${stats.successPanels}格\\n失败: \${stats.failedPanels}格\\n\\n失败的面板可能需要调整提示词后重试。\`);
+                        }
+                    }
+                } else {
+                    alert('漫画生成失败: ' + (data.error || '未知错误'));
+                }
+            } catch (error) {
+                console.error('[Comic] Force regenerate error:', error);
+                modal.classList.remove('active');
+                alert('漫画生成失败，请稍后重试');
             }
         }
         
@@ -5092,14 +5172,31 @@ app.get('/analysis', (c) => {
                 </div>
             \`;
             
-            // 布局切换按钮
+            // 统计失败的面板
+            const failedPanelCount = panels.filter(p => {
+                const errorInfo = parseErrorImage(p.imageUrl);
+                return errorInfo || (p.imageUrl && p.imageUrl.includes('placeholder'));
+            }).length;
+            
+            // 布局切换按钮 + 重新生成按钮
             const layoutSwitchHtml = \`
-                <div class="flex justify-center gap-3 mb-4 \${isSingleColumn ? '' : 'col-span-2'}">
-                    <button onclick="switchComicLayout('single-column')" class="px-4 py-2 rounded-lg text-sm transition-all \${isSingleColumn ? 'bg-yellow-600 text-black font-bold' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}">
-                        <i class="fas fa-list mr-1"></i>单列长图
-                    </button>
-                    <button onclick="switchComicLayout('double-column')" class="px-4 py-2 rounded-lg text-sm transition-all \${!isSingleColumn ? 'bg-blue-600 text-white font-bold' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}">
-                        <i class="fas fa-th-large mr-1"></i>双列网格
+                <div class="flex flex-col items-center gap-3 mb-4 \${isSingleColumn ? '' : 'col-span-2'}">
+                    <div class="flex justify-center gap-3">
+                        <button onclick="switchComicLayout('single-column')" class="px-4 py-2 rounded-lg text-sm transition-all \${isSingleColumn ? 'bg-yellow-600 text-black font-bold' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}">
+                            <i class="fas fa-list mr-1"></i>单列长图
+                        </button>
+                        <button onclick="switchComicLayout('double-column')" class="px-4 py-2 rounded-lg text-sm transition-all \${!isSingleColumn ? 'bg-blue-600 text-white font-bold' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}">
+                            <i class="fas fa-th-large mr-1"></i>双列网格
+                        </button>
+                    </div>
+                    \${failedPanelCount > 0 ? \`
+                        <div class="flex items-center gap-2 text-red-400 text-sm">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <span>\${failedPanelCount}个面板生成失败</span>
+                        </div>
+                    \` : ''}
+                    <button onclick="forceRegenerateComic()" class="px-4 py-2 rounded-lg text-sm bg-gradient-to-r from-purple-600 to-pink-600 text-white hover:from-purple-500 hover:to-pink-500 transition-all shadow-lg">
+                        <i class="fas fa-sync-alt mr-1"></i>重新生成漫画
                     </button>
                 </div>
             \`;
