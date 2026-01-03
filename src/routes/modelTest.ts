@@ -306,4 +306,204 @@ modelTest.get('/history', async (c) => {
   }
 });
 
+// 全量 Agent 测试 - 遍历所有 Agent 进行三模型对比
+modelTest.post('/full-test', async (c) => {
+  try {
+    // 示例测试数据（综合财务数据）
+    const sampleData = {
+      companyName: '贵州茅台',
+      companyCode: '600519',
+      reportPeriod: '2023年报',
+      financialData: {
+        // 利润表数据
+        revenue: { current: 150652000000, previous: 127560000000, growth: '18.1%' },
+        grossProfit: { current: 138600000000, margin: '92.0%' },
+        netProfit: { current: 74734000000, previous: 62716000000, growth: '19.2%', margin: '49.6%' },
+        operatingExpenses: { salesExpense: 4200000000, adminExpense: 8500000000, rdExpense: 620000000 },
+        // 资产负债表数据
+        totalAssets: 285600000000,
+        totalLiabilities: 71400000000,
+        shareholderEquity: 214200000000,
+        currentAssets: 178500000000,
+        currentLiabilities: 65300000000,
+        inventory: 42800000000,
+        receivables: 3200000000,
+        // 现金流数据
+        operatingCashFlow: 82500000000,
+        investingCashFlow: -15600000000,
+        financingCashFlow: -45200000000,
+        freeCashFlow: 66900000000,
+        // 主营业务
+        mainBusiness: [
+          { name: '茅台酒', revenue: 135800000000, margin: '94.2%', share: '90.1%' },
+          { name: '系列酒', revenue: 14200000000, margin: '78.5%', share: '9.4%' }
+        ]
+      }
+    };
+    
+    const allAgents = [
+      'PLANNING', 'PROFITABILITY', 'BALANCE_SHEET', 
+      'CASH_FLOW', 'EARNINGS_QUALITY', 'RISK', 'BUSINESS_INSIGHT'
+    ];
+    
+    const models = ['gemini-2.5-pro', 'gpt-4.1', 'gpt-5-nano'];
+    const router = createModelRouter(c.env.VECTORENGINE_API_KEY);
+    
+    console.log('[ModelTest] 开始全量测试, Agents:', allAgents.join(', '));
+    
+    // 存储每个 Agent 的测试结果
+    const agentResults: Record<string, ParallelCallResult> = {};
+    const startTime = Date.now();
+    
+    // 逐个 Agent 进行测试（避免并发过高）
+    for (const agentType of allAgents) {
+      const systemPrompt = AGENT_PROMPTS[agentType as keyof typeof AGENT_PROMPTS];
+      if (!systemPrompt) continue;
+      
+      const userPrompt = `请分析以下财务数据:\n\n${JSON.stringify(sampleData, null, 2)}`;
+      const expectedFields = AGENT_EXPECTED_FIELDS[agentType] || [];
+      
+      console.log(`[ModelTest] 测试 Agent: ${agentType}`);
+      
+      try {
+        const result = await router.callModelsParallel(
+          models,
+          agentType,
+          systemPrompt,
+          userPrompt,
+          expectedFields
+        );
+        
+        agentResults[agentType] = result;
+        
+        // 保存评估结果
+        if (c.env.DB) {
+          try {
+            await router.saveEvaluation(c.env.DB, 0, result);
+          } catch (dbError) {
+            console.error(`[ModelTest] 保存 ${agentType} 评估结果失败:`, dbError);
+          }
+        }
+      } catch (agentError) {
+        console.error(`[ModelTest] Agent ${agentType} 测试失败:`, agentError);
+        // 继续测试其他 Agent
+      }
+    }
+    
+    const totalTime = Date.now() - startTime;
+    
+    // 汇总统计
+    const modelSummary: Record<string, {
+      totalLatency: number;
+      totalCost: number;
+      totalScore: number;
+      successCount: number;
+      avgFieldsComplete: number;
+      avgInsightCount: number;
+      avgRiskCount: number;
+      wins: { speed: number; quality: number; cost: number; overall: number };
+      agentScores: Record<string, number>;
+    }> = {};
+    
+    // 初始化
+    for (const modelId of models) {
+      modelSummary[modelId] = {
+        totalLatency: 0,
+        totalCost: 0,
+        totalScore: 0,
+        successCount: 0,
+        avgFieldsComplete: 0,
+        avgInsightCount: 0,
+        avgRiskCount: 0,
+        wins: { speed: 0, quality: 0, cost: 0, overall: 0 },
+        agentScores: {}
+      };
+    }
+    
+    // 汇总各 Agent 结果
+    for (const [agentType, result] of Object.entries(agentResults)) {
+      if (!result.evaluation) continue;
+      
+      // 统计获胜次数
+      if (result.evaluation.speedWinner) {
+        modelSummary[result.evaluation.speedWinner].wins.speed++;
+      }
+      if (result.evaluation.qualityWinner) {
+        modelSummary[result.evaluation.qualityWinner].wins.quality++;
+      }
+      if (result.evaluation.costWinner) {
+        modelSummary[result.evaluation.costWinner].wins.cost++;
+      }
+      if (result.evaluation.overallWinner) {
+        modelSummary[result.evaluation.overallWinner].wins.overall++;
+      }
+      
+      // 汇总各模型的指标
+      for (const modelResult of result.results) {
+        const modelId = modelResult.modelId;
+        const metrics = modelResult.metrics;
+        const score = result.evaluation.scores?.[modelId];
+        
+        if (modelResult.success) {
+          modelSummary[modelId].successCount++;
+          modelSummary[modelId].totalLatency += metrics.latencyMs;
+          modelSummary[modelId].totalCost += metrics.costUsd;
+          modelSummary[modelId].avgFieldsComplete += metrics.fieldsCompleteRate;
+          modelSummary[modelId].avgInsightCount += metrics.insightCount || 0;
+          modelSummary[modelId].avgRiskCount += metrics.riskIdentified || 0;
+          
+          if (score) {
+            modelSummary[modelId].totalScore += score.overall;
+            modelSummary[modelId].agentScores[agentType] = score.overall;
+          }
+        }
+      }
+    }
+    
+    // 计算平均值
+    const agentCount = Object.keys(agentResults).length;
+    for (const modelId of models) {
+      const summary = modelSummary[modelId];
+      if (summary.successCount > 0) {
+        summary.avgFieldsComplete = Math.round(summary.avgFieldsComplete / summary.successCount);
+        summary.avgInsightCount = Math.round(summary.avgInsightCount / summary.successCount * 10) / 10;
+        summary.avgRiskCount = Math.round(summary.avgRiskCount / summary.successCount * 10) / 10;
+      }
+    }
+    
+    // 确定综合获胜者
+    let overallWinner = models[0];
+    let maxWins = 0;
+    for (const modelId of models) {
+      if (modelSummary[modelId].wins.overall > maxWins) {
+        maxWins = modelSummary[modelId].wins.overall;
+        overallWinner = modelId;
+      }
+    }
+    
+    console.log(`[ModelTest] 全量测试完成, 耗时: ${totalTime}ms, 综合获胜: ${overallWinner}`);
+    
+    return c.json({
+      success: true,
+      summary: {
+        totalAgents: agentCount,
+        totalTime,
+        models: modelSummary,
+        overallWinner,
+        testData: {
+          company: sampleData.companyName,
+          period: sampleData.reportPeriod
+        }
+      },
+      agentResults
+    });
+  } catch (error) {
+    console.error('[ModelTest] 全量测试失败:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : '全量测试失败'
+    }, 500);
+  }
+});
+
 export default modelTest;

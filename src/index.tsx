@@ -5719,13 +5719,23 @@ app.get('/model-test', (c) => {
                     <i class="fas fa-flask mr-3"></i>三模型并行对比测试
                 </h1>
                 <div class="text-sm text-gray-400">
-                    对比 Gemini 2.5 Pro / GPT-4.1 / GPT-4o Mini
+                    对比 Gemini 2.5 Pro / GPT-4.1 / GPT-5 Nano
                 </div>
             </div>
 
-            <!-- 测试配置 -->
-            <div class="card p-6 mb-6">
-                <h2 class="text-lg font-semibold mb-4"><i class="fas fa-cog mr-2 gold-text"></i>测试配置</h2>
+            <!-- 测试模式切换 -->
+            <div class="flex gap-4 mb-6">
+                <button id="singleTestTab" onclick="switchTestMode('single')" class="tab active px-6 py-3 rounded-lg border border-gray-700">
+                    <i class="fas fa-vial mr-2"></i>单 Agent 测试
+                </button>
+                <button id="fullTestTab" onclick="switchTestMode('full')" class="tab px-6 py-3 rounded-lg border border-gray-700">
+                    <i class="fas fa-layer-group mr-2"></i>全量 Agent 测试
+                </button>
+            </div>
+
+            <!-- 单 Agent 测试配置 -->
+            <div id="singleTestPanel" class="card p-6 mb-6">
+                <h2 class="text-lg font-semibold mb-4"><i class="fas fa-cog mr-2 gold-text"></i>单 Agent 测试配置</h2>
                 <div class="grid md:grid-cols-2 gap-6">
                     <div>
                         <label class="block text-sm text-gray-400 mb-2">选择分析 Agent</label>
@@ -5765,7 +5775,92 @@ app.get('/model-test', (c) => {
                 </div>
             </div>
 
-            <!-- 测试结果 -->
+            <!-- 全量 Agent 测试配置 -->
+            <div id="fullTestPanel" class="card p-6 mb-6 hidden">
+                <h2 class="text-lg font-semibold mb-4"><i class="fas fa-layer-group mr-2 gold-text"></i>全量 Agent 测试</h2>
+                <p class="text-gray-400 mb-4">
+                    对所有 7 个分析 Agent 进行三模型并行对比测试，生成综合评估报告。
+                    <br><span class="text-yellow-500">注意：全量测试预计需要 3-5 分钟完成。</span>
+                </p>
+                <div class="bg-gray-800/50 rounded-lg p-4 mb-4">
+                    <div class="text-sm text-gray-300 mb-2">将测试以下 Agent：</div>
+                    <div class="flex flex-wrap gap-2">
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">分析规划</span>
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">盈利能力</span>
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">资产负债</span>
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">现金流</span>
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">盈利质量</span>
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">风险评估</span>
+                        <span class="px-3 py-1 bg-blue-900/50 rounded text-sm">业务洞察</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button id="runFullTestBtn" onclick="runFullTest()" class="btn-gold px-8 py-3 rounded-lg">
+                        <i class="fas fa-rocket mr-2"></i>开始全量测试
+                    </button>
+                    <div id="fullTestStatus" class="text-sm text-gray-400 hidden">
+                        <i class="fas fa-spinner spinner mr-2"></i>
+                        <span id="fullStatusText">正在测试所有 Agent...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 全量测试结果 -->
+            <div id="fullResultsSection" class="hidden">
+                <!-- 综合评估概览 -->
+                <div class="card p-6 mb-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-crown mr-2 gold-text"></i>综合评估概览</h2>
+                    <div id="fullSummaryCards" class="grid md:grid-cols-3 gap-6 mb-6">
+                        <!-- 三个模型的综合卡片 -->
+                    </div>
+                    <div id="overallWinnerBanner" class="p-4 bg-gradient-to-r from-yellow-900/30 to-yellow-700/30 border border-yellow-500/50 rounded-lg">
+                        <!-- 综合获胜者 -->
+                    </div>
+                </div>
+
+                <!-- 各维度获胜统计 -->
+                <div class="card p-6 mb-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-medal mr-2 gold-text"></i>各维度获胜次数统计</h2>
+                    <div class="grid md:grid-cols-2 gap-6">
+                        <div id="winsChart" style="height: 300px;"></div>
+                        <div id="winsTable">
+                            <!-- 获胜统计表格 -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 各 Agent 详细得分 -->
+                <div class="card p-6 mb-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-list-check mr-2 gold-text"></i>各 Agent 详细得分</h2>
+                    <div class="overflow-x-auto">
+                        <table id="agentScoresTable" class="w-full text-sm">
+                            <thead>
+                                <tr class="border-b border-gray-700">
+                                    <th class="text-left py-3 px-4">Agent</th>
+                                    <th class="text-center py-3 px-4">Gemini 2.5 Pro</th>
+                                    <th class="text-center py-3 px-4">GPT-4.1</th>
+                                    <th class="text-center py-3 px-4">GPT-5 Nano</th>
+                                    <th class="text-center py-3 px-4">获胜模型</th>
+                                </tr>
+                            </thead>
+                            <tbody id="agentScoresBody">
+                                <!-- 动态填充 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 性能指标汇总 -->
+                <div class="card p-6 mb-6">
+                    <h2 class="text-lg font-semibold mb-4"><i class="fas fa-tachometer-alt mr-2 gold-text"></i>性能指标汇总</h2>
+                    <div class="grid md:grid-cols-2 gap-6">
+                        <div id="fullRadarChart" style="height: 350px;"></div>
+                        <div id="costLatencyChart" style="height: 350px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 单测试结果 -->
             <div id="resultsSection" class="hidden">
                 <!-- 评估摘要 -->
                 <div class="card p-6 mb-6">
@@ -6229,6 +6324,378 @@ app.get('/model-test', (c) => {
 
         // 页面加载时尝试加载统计
         loadStatistics();
+
+        // ============ 测试模式切换 ============
+        function switchTestMode(mode) {
+            const singleTab = document.getElementById('singleTestTab');
+            const fullTab = document.getElementById('fullTestTab');
+            const singlePanel = document.getElementById('singleTestPanel');
+            const fullPanel = document.getElementById('fullTestPanel');
+            const resultsSection = document.getElementById('resultsSection');
+            const fullResultsSection = document.getElementById('fullResultsSection');
+            
+            if (mode === 'single') {
+                singleTab.classList.add('active');
+                fullTab.classList.remove('active');
+                singlePanel.classList.remove('hidden');
+                fullPanel.classList.add('hidden');
+                fullResultsSection.classList.add('hidden');
+            } else {
+                singleTab.classList.remove('active');
+                fullTab.classList.add('active');
+                singlePanel.classList.add('hidden');
+                fullPanel.classList.remove('hidden');
+                resultsSection.classList.add('hidden');
+            }
+        }
+
+        // ============ 全量测试 ============
+        let fullTestResults = null;
+
+        async function runFullTest() {
+            const btn = document.getElementById('runFullTestBtn');
+            const status = document.getElementById('fullTestStatus');
+            const statusText = document.getElementById('fullStatusText');
+            const resultsSection = document.getElementById('fullResultsSection');
+            
+            btn.disabled = true;
+            status.classList.remove('hidden');
+            resultsSection.classList.add('hidden');
+            
+            try {
+                statusText.textContent = '正在测试所有 Agent（预计 3-5 分钟）...';
+                
+                const response = await fetch('/api/model-test/full-test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    fullTestResults = data;
+                    displayFullResults(data);
+                    resultsSection.classList.remove('hidden');
+                } else {
+                    alert('全量测试失败: ' + (data.error || '未知错误'));
+                }
+            } catch (error) {
+                alert('请求失败: ' + error.message);
+            } finally {
+                btn.disabled = false;
+                status.classList.add('hidden');
+            }
+        }
+
+        // 显示全量测试结果
+        function displayFullResults(data) {
+            const summary = data.summary;
+            const models = summary.models;
+            
+            const modelNames = {
+                'gemini-2.5-pro': 'Gemini 2.5 Pro',
+                'gpt-4.1': 'GPT-4.1',
+                'gpt-5-nano': 'GPT-5 Nano'
+            };
+            
+            const modelColors = {
+                'gemini-2.5-pro': { bg: 'from-blue-900/50 to-blue-800/30', border: 'border-blue-500/50', text: 'text-blue-400' },
+                'gpt-4.1': { bg: 'from-green-900/50 to-green-800/30', border: 'border-green-500/50', text: 'text-green-400' },
+                'gpt-5-nano': { bg: 'from-purple-900/50 to-purple-800/30', border: 'border-purple-500/50', text: 'text-purple-400' }
+            };
+
+            // 显示三个模型的综合卡片
+            const cardsContainer = document.getElementById('fullSummaryCards');
+            cardsContainer.innerHTML = Object.entries(models).map(([modelId, m]) => {
+                const isWinner = modelId === summary.overallWinner;
+                const mc = modelColors[modelId] || { bg: 'from-gray-900/50 to-gray-800/30', border: 'border-gray-500/50', text: 'text-gray-400' };
+                const avgScore = m.successCount > 0 ? (m.totalScore / m.successCount).toFixed(1) : 'N/A';
+                
+                return \`
+                    <div class="bg-gradient-to-br \${mc.bg} border \${mc.border} rounded-xl p-6 \${isWinner ? 'ring-2 ring-yellow-500' : ''}">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-xl font-bold \${mc.text}">\${modelNames[modelId] || modelId}</h3>
+                            \${isWinner ? '<span class="bg-yellow-500 text-black text-xs px-2 py-1 rounded font-bold">🏆 综合最佳</span>' : ''}
+                        </div>
+                        
+                        <div class="space-y-3">
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">成功率</span>
+                                <span class="font-semibold">\${m.successCount}/\${summary.totalAgents}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">平均得分</span>
+                                <span class="font-semibold">\${avgScore}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">总延迟</span>
+                                <span class="font-semibold">\${(m.totalLatency / 1000).toFixed(1)}s</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">总成本</span>
+                                <span class="font-semibold">$\${m.totalCost.toFixed(4)}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">平均字段完整率</span>
+                                <span class="font-semibold">\${m.avgFieldsComplete}%</span>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-4 pt-4 border-t border-gray-700">
+                            <div class="text-sm text-gray-400 mb-2">获胜次数</div>
+                            <div class="grid grid-cols-4 gap-2 text-center text-sm">
+                                <div>
+                                    <div class="text-blue-400 font-bold">\${m.wins.speed}</div>
+                                    <div class="text-xs text-gray-500">速度</div>
+                                </div>
+                                <div>
+                                    <div class="text-purple-400 font-bold">\${m.wins.quality}</div>
+                                    <div class="text-xs text-gray-500">质量</div>
+                                </div>
+                                <div>
+                                    <div class="text-green-400 font-bold">\${m.wins.cost}</div>
+                                    <div class="text-xs text-gray-500">成本</div>
+                                </div>
+                                <div>
+                                    <div class="text-yellow-400 font-bold">\${m.wins.overall}</div>
+                                    <div class="text-xs text-gray-500">综合</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                \`;
+            }).join('');
+
+            // 综合获胜者横幅
+            const winnerBanner = document.getElementById('overallWinnerBanner');
+            winnerBanner.innerHTML = \`
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-lg font-bold gold-text">
+                            <i class="fas fa-crown mr-2"></i>综合评估结果
+                        </div>
+                        <div class="text-sm text-gray-300 mt-1">
+                            基于 \${summary.totalAgents} 个 Agent 的 \${summary.totalAgents * 3} 次模型调用
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-sm text-gray-400">推荐使用</div>
+                        <div class="text-2xl font-bold text-white">\${modelNames[summary.overallWinner] || summary.overallWinner}</div>
+                    </div>
+                </div>
+                <div class="mt-3 text-sm text-gray-400">
+                    总耗时: \${(summary.totalTime / 1000).toFixed(1)} 秒 | 
+                    测试数据: \${summary.testData.company} \${summary.testData.period}
+                </div>
+            \`;
+
+            // 显示获胜次数图表
+            displayWinsChart(models, modelNames);
+            displayWinsTable(models, modelNames, summary.overallWinner);
+            
+            // 显示各 Agent 详细得分表格
+            displayAgentScoresTable(data.agentResults, modelNames);
+            
+            // 显示汇总图表
+            displayFullCharts(models, modelNames);
+        }
+
+        // 获胜次数柱状图
+        function displayWinsChart(models, modelNames) {
+            const chart = echarts.init(document.getElementById('winsChart'));
+            
+            const modelIds = Object.keys(models);
+            const categories = ['速度', '质量', '成本', '综合'];
+            
+            const series = modelIds.map(modelId => ({
+                name: modelNames[modelId] || modelId,
+                type: 'bar',
+                data: [
+                    models[modelId].wins.speed,
+                    models[modelId].wins.quality,
+                    models[modelId].wins.cost,
+                    models[modelId].wins.overall
+                ]
+            }));
+            
+            chart.setOption({
+                tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+                legend: { data: modelIds.map(id => modelNames[id] || id), textStyle: { color: '#9ca3af' }, bottom: 0 },
+                grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+                xAxis: { type: 'category', data: categories, axisLabel: { color: '#9ca3af' }, axisLine: { lineStyle: { color: '#374151' } } },
+                yAxis: { type: 'value', axisLabel: { color: '#9ca3af' }, axisLine: { lineStyle: { color: '#374151' } }, splitLine: { lineStyle: { color: '#374151' } } },
+                series: series,
+                color: ['#4285f4', '#10a37f', '#a855f7'],
+                backgroundColor: 'transparent'
+            });
+        }
+
+        // 获胜次数表格
+        function displayWinsTable(models, modelNames, overallWinner) {
+            const container = document.getElementById('winsTable');
+            const modelIds = Object.keys(models);
+            
+            container.innerHTML = \`
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-gray-700">
+                            <th class="text-left py-2 px-3">模型</th>
+                            <th class="text-center py-2 px-3">速度</th>
+                            <th class="text-center py-2 px-3">质量</th>
+                            <th class="text-center py-2 px-3">成本</th>
+                            <th class="text-center py-2 px-3">综合</th>
+                            <th class="text-center py-2 px-3">总计</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        \${modelIds.map(modelId => {
+                            const m = models[modelId];
+                            const total = m.wins.speed + m.wins.quality + m.wins.cost + m.wins.overall;
+                            const isWinner = modelId === overallWinner;
+                            return \`
+                                <tr class="border-b border-gray-800 \${isWinner ? 'bg-yellow-900/20' : ''}">
+                                    <td class="py-3 px-3 font-medium \${isWinner ? 'text-yellow-400' : ''}">\${modelNames[modelId] || modelId}</td>
+                                    <td class="text-center py-3 px-3">\${m.wins.speed}</td>
+                                    <td class="text-center py-3 px-3">\${m.wins.quality}</td>
+                                    <td class="text-center py-3 px-3">\${m.wins.cost}</td>
+                                    <td class="text-center py-3 px-3">\${m.wins.overall}</td>
+                                    <td class="text-center py-3 px-3 font-bold">\${total}</td>
+                                </tr>
+                            \`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            \`;
+        }
+
+        // 各 Agent 详细得分表格
+        function displayAgentScoresTable(agentResults, modelNames) {
+            const tbody = document.getElementById('agentScoresBody');
+            const agentNameMap = {
+                'PLANNING': '分析规划',
+                'PROFITABILITY': '盈利能力',
+                'BALANCE_SHEET': '资产负债',
+                'CASH_FLOW': '现金流',
+                'EARNINGS_QUALITY': '盈利质量',
+                'RISK': '风险评估',
+                'BUSINESS_INSIGHT': '业务洞察'
+            };
+            
+            const modelIds = ['gemini-2.5-pro', 'gpt-4.1', 'gpt-5-nano'];
+            
+            tbody.innerHTML = Object.entries(agentResults).map(([agentType, result]) => {
+                const evaluation = result.evaluation;
+                const scores = evaluation?.scores || {};
+                const winner = evaluation?.overallWinner;
+                
+                return \`
+                    <tr class="border-b border-gray-800 hover:bg-gray-800/30">
+                        <td class="py-3 px-4 font-medium">\${agentNameMap[agentType] || agentType}</td>
+                        \${modelIds.map(modelId => {
+                            const score = scores[modelId]?.overall;
+                            const isWinner = modelId === winner;
+                            return \`
+                                <td class="text-center py-3 px-4 \${isWinner ? 'text-yellow-400 font-bold' : ''}">
+                                    \${score !== undefined ? score.toFixed(1) : '-'}
+                                    \${isWinner ? ' 🏆' : ''}
+                                </td>
+                            \`;
+                        }).join('')}
+                        <td class="text-center py-3 px-4">
+                            <span class="px-2 py-1 rounded text-xs \${
+                                winner === 'gemini-2.5-pro' ? 'bg-blue-900/50 text-blue-400' :
+                                winner === 'gpt-4.1' ? 'bg-green-900/50 text-green-400' :
+                                'bg-purple-900/50 text-purple-400'
+                            }">
+                                \${modelNames[winner] || winner || '-'}
+                            </span>
+                        </td>
+                    </tr>
+                \`;
+            }).join('');
+        }
+
+        // 汇总图表
+        function displayFullCharts(models, modelNames) {
+            const modelIds = Object.keys(models);
+            
+            // 雷达图 - 各维度平均表现
+            const radarChart = echarts.init(document.getElementById('fullRadarChart'));
+            radarChart.setOption({
+                title: { text: '综合能力对比', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
+                tooltip: {},
+                legend: { data: modelIds.map(id => modelNames[id] || id), bottom: 0, textStyle: { color: '#9ca3af' } },
+                radar: {
+                    indicator: [
+                        { name: '成功率', max: 100 },
+                        { name: '平均得分', max: 100 },
+                        { name: '字段完整率', max: 100 },
+                        { name: '速度胜率', max: 100 },
+                        { name: '质量胜率', max: 100 },
+                        { name: '成本胜率', max: 100 }
+                    ],
+                    axisName: { color: '#9ca3af' },
+                    splitArea: { areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.05)'] } }
+                },
+                series: [{
+                    type: 'radar',
+                    data: modelIds.map(modelId => {
+                        const m = models[modelId];
+                        const totalAgents = 7;
+                        return {
+                            name: modelNames[modelId] || modelId,
+                            value: [
+                                (m.successCount / totalAgents) * 100,
+                                m.successCount > 0 ? (m.totalScore / m.successCount) : 0,
+                                m.avgFieldsComplete,
+                                (m.wins.speed / totalAgents) * 100,
+                                (m.wins.quality / totalAgents) * 100,
+                                (m.wins.cost / totalAgents) * 100
+                            ]
+                        };
+                    })
+                }],
+                color: ['#4285f4', '#10a37f', '#a855f7'],
+                backgroundColor: 'transparent'
+            });
+
+            // 成本-延迟散点图
+            const scatterChart = echarts.init(document.getElementById('costLatencyChart'));
+            scatterChart.setOption({
+                title: { text: '成本 vs 延迟', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
+                tooltip: {
+                    trigger: 'item',
+                    formatter: function(params) {
+                        return params.seriesName + '<br/>延迟: ' + params.value[0].toFixed(1) + 's<br/>成本: $' + params.value[1].toFixed(4);
+                    }
+                },
+                legend: { data: modelIds.map(id => modelNames[id] || id), bottom: 0, textStyle: { color: '#9ca3af' } },
+                xAxis: {
+                    name: '总延迟 (秒)',
+                    nameTextStyle: { color: '#9ca3af' },
+                    type: 'value',
+                    axisLabel: { color: '#9ca3af' },
+                    axisLine: { lineStyle: { color: '#374151' } },
+                    splitLine: { lineStyle: { color: '#374151' } }
+                },
+                yAxis: {
+                    name: '总成本 ($)',
+                    nameTextStyle: { color: '#9ca3af' },
+                    type: 'value',
+                    axisLabel: { color: '#9ca3af', formatter: function(v) { return '$' + v.toFixed(4); } },
+                    axisLine: { lineStyle: { color: '#374151' } },
+                    splitLine: { lineStyle: { color: '#374151' } }
+                },
+                series: modelIds.map((modelId, idx) => ({
+                    name: modelNames[modelId] || modelId,
+                    type: 'scatter',
+                    symbolSize: 30,
+                    data: [[models[modelId].totalLatency / 1000, models[modelId].totalCost]]
+                })),
+                color: ['#4285f4', '#10a37f', '#a855f7'],
+                backgroundColor: 'transparent'
+            });
+        }
     </script>
 </body>
 </html>
