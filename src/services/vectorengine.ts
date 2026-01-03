@@ -34,16 +34,18 @@ export interface ChatResponse {
   };
 }
 
-// 模型配置 - 使用 VectorEngine 支持的 Gemini 模型
+// 模型配置 - 基于评估结果优化
 export const MODELS = {
-  // 财报分析主模型
-  ANALYSIS: 'gemini-2.5-flash',
+  // 财报分析主模型 - GPT-4.1（评估结果：速度快、质量高、成本效益好）
+  ANALYSIS: 'gpt-4.1',
   // 深度思考模型（用于复杂分析）
-  THINKING: 'gemini-2.5-pro-thinking',
+  THINKING: 'gpt-4.1',
   // 图片生成模型
   IMAGE_GEN: 'gemini-3-pro-image-preview',
   // 快速模型（用于简单任务）
-  FAST: 'gemini-2.0-flash-001',
+  FAST: 'gpt-4.1',
+  // 漫画脚本生成模型（保持创意模型）
+  COMIC_SCRIPT: 'gemini-2.5-flash',
 } as const;
 
 export class VectorEngineService {
@@ -193,7 +195,7 @@ export class VectorEngineService {
   }
 
   /**
-   * 生成漫画脚本
+   * 生成漫画脚本（使用专用创意模型）
    */
   async generateComicScript(analysisData: string, systemPrompt: string): Promise<string> {
     const messages: Message[] = [
@@ -202,7 +204,7 @@ export class VectorEngineService {
     ];
 
     const response = await this.chat(messages, {
-      model: MODELS.ANALYSIS,
+      model: MODELS.COMIC_SCRIPT, // 漫画脚本使用专用创意模型
       temperature: 0.8, // 创意任务使用较高温度
       maxTokens: 16384,
     });
