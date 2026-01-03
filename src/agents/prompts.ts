@@ -669,6 +669,7 @@ export const AGENT_NAMES = {
   PROFITABILITY: '利润表分析',
   BALANCE_SHEET: '资产负债表分析',
   CASH_FLOW: '现金流量表分析',
+  TREND_INTERPRETATION: '趋势解读',
   EARNINGS_QUALITY: '三表联动分析',
   RISK: '风险评估',
   BUSINESS_INSIGHT: '业务洞察',
@@ -811,4 +812,154 @@ TEXT IN IMAGE (MUST INCLUDE):
     growth: 'ascending staircase, growing tree, rising sun',
     risk: 'storm clouds, shadowy obstacles, distant thunder',
   },
+
+  // ============ 趋势解读 Agent Prompt ============
+  // 行业特征描述（用于定制化分析）
+  INDUSTRY_CHARACTERISTICS: {
+    '白酒': {
+      description: '白酒行业具有高毛利率（通常60-90%）、强品牌溢价能力、消费升级驱动的特点',
+      benchmarks: { grossMargin: 75, netMargin: 35, roe: 25 },
+      keyFactors: ['品牌力', '产品结构升级', '渠道控制力', '库存周期', '消费场景'],
+      risks: ['消费降级', '行业政策', '库存积压', '年轻消费者偏好变化'],
+    },
+    '银行': {
+      description: '银行业具有高杠杆经营、利差收入为主、资产质量关键的特点',
+      benchmarks: { grossMargin: null, netMargin: 35, roe: 12 },
+      keyFactors: ['净息差', '不良贷款率', '资本充足率', '中间业务收入', '数字化转型'],
+      risks: ['信用风险', '利率市场化', '房地产敞口', '金融科技冲击'],
+    },
+    '医药': {
+      description: '医药行业具有研发驱动、政策敏感、细分领域分化明显的特点',
+      benchmarks: { grossMargin: 65, netMargin: 15, roe: 15 },
+      keyFactors: ['研发管线', '集采影响', '创新药占比', '国际化进展', '销售费用率'],
+      risks: ['集采降价', '研发失败', '政策变化', '专利到期'],
+    },
+    '房地产': {
+      description: '房地产行业具有高杠杆、重资产、政策驱动的特点',
+      benchmarks: { grossMargin: 25, netMargin: 10, roe: 15 },
+      keyFactors: ['土地储备', '销售回款', '融资成本', '区域布局', '现金流'],
+      risks: ['政策调控', '债务风险', '销售下滑', '交付压力'],
+    },
+    '科技': {
+      description: '科技行业具有高研发投入、快速迭代、赢家通吃的特点',
+      benchmarks: { grossMargin: 50, netMargin: 15, roe: 18 },
+      keyFactors: ['研发投入', '用户增长', '技术壁垒', '生态系统', '国产替代'],
+      risks: ['技术迭代', '人才流失', '竞争加剧', '监管政策'],
+    },
+    '消费': {
+      description: '消费行业具有品牌驱动、渠道为王、需求稳定的特点',
+      benchmarks: { grossMargin: 45, netMargin: 12, roe: 18 },
+      keyFactors: ['品牌力', '渠道效率', '产品创新', '消费趋势', '成本控制'],
+      risks: ['消费疲软', '原材料涨价', '竞争加剧', '渠道变革'],
+    },
+    '新能源': {
+      description: '新能源行业具有政策支持、技术迭代快、产能周期明显的特点',
+      benchmarks: { grossMargin: 20, netMargin: 8, roe: 15 },
+      keyFactors: ['产能利用率', '技术路线', '成本下降', '海外拓展', '产业链地位'],
+      risks: ['产能过剩', '技术替代', '补贴退坡', '原材料波动'],
+    },
+    '制造业': {
+      description: '制造业具有规模效应、成本敏感、周期性明显的特点',
+      benchmarks: { grossMargin: 25, netMargin: 8, roe: 12 },
+      keyFactors: ['产能利用率', '成本控制', '自动化程度', '订单能见度', '客户集中度'],
+      risks: ['需求波动', '原材料涨价', '汇率风险', '劳动力成本'],
+    },
+    'default': {
+      description: '综合分析该公司的财务表现',
+      benchmarks: { grossMargin: 30, netMargin: 10, roe: 15 },
+      keyFactors: ['盈利能力', '成长性', '财务健康', '行业地位'],
+      risks: ['宏观经济', '行业竞争', '经营风险'],
+    },
+  },
+
+  // 趋势解读 Agent Prompt
+  TREND_INTERPRETATION: `你是资深的财务分析师，专注于财务指标趋势的深度解读和投资洞察。
+
+## 任务
+根据提供的财务数据和行业特点，为7个核心财务指标生成专业的趋势解读。
+
+## 公司信息
+- 公司名称：{{companyName}}
+- 股票代码：{{companyCode}}
+- 所属行业：{{industry}}
+
+## 行业特征
+{{industryCharacteristics}}
+
+## 行业基准值参考
+{{industryBenchmarks}}
+
+## 需要分析的8个核心指标
+1. **归母净利润** (netProfit) - 反映股东真实收益
+2. **营业收入** (revenue) - 反映业务规模和增长
+3. **营业利润** (operatingProfit) - 反映主营业务盈利能力
+4. **每股收益** (eps) - 反映每股盈利能力
+5. **毛利率** (grossMargin) - 反映核心竞争力和定价能力
+6. **净利率** (netMargin) - 反映整体盈利效率
+7. **ROE** (roe) - 反映股东回报效率
+8. **资产负债率** (debtRatio) - 反映财务风险
+
+## 输入的财务数据
+{{financialData}}
+
+## 三表分析摘要（参考）
+{{analysisContext}}
+
+## 输出要求
+严格按以下JSON格式输出，每个字段必填：
+
+{"netProfit":{"latestValue":"X.XX亿","latestPeriod":"2025三季报","yoyChange":"+X.XX%","yoyDirection":"up","trend":"up","trendLabel":"上升","trendPeriods":"近12期整体呈上升趋势","peakInfo":"峰值2024年报达XXX亿","insight":"150-200字深度洞察...","concerns":"100-150字关注点..."},"revenue":{同样结构},"operatingProfit":{同样结构},"eps":{同样结构},"grossMargin":{同样结构},"netMargin":{同样结构},"roe":{同样结构},"debtRatio":{同样结构}}
+
+字段说明：
+- latestValue: 最新值，金额用"X.XX亿"格式，百分比用"XX.XX%"格式
+- latestPeriod: 如"2025三季报"、"2024年报"
+- yoyChange: 同比变化，如"+15.23%"或"-8.56%"
+- yoyDirection: "up"(正增长)/"down"(负增长)/"flat"(变化<1%)
+- trend: "up"/"down"/"flat"
+- trendLabel: "上升"/"下降"/"持平"
+- trendPeriods: 趋势描述
+- peakInfo: 峰值/谷值信息
+- insight: 150-200字深度洞察
+- concerns: 100-150字关注点
+
+## 分析要求
+
+### 1. 数据准确性
+- 所有数值必须基于提供的数据计算，绝不编造
+- 金额单位统一为"亿"，保留2位小数
+- 百分比保留2位小数
+
+### 2. 趋势判断规则
+- **上升**：最近4期中有3期以上环比增长，或最新值较12期前增长>10%
+- **下降**：最近4期中有3期以上环比下降，或最新值较12期前下降>10%
+- **持平**：不满足上升或下降条件，波动幅度<10%
+
+### 3. 深度洞察要求（insight）
+- 必须结合{{industry}}行业特点分析
+- 与行业基准值对比（如：毛利率{{grossMarginBenchmark}}%）
+- 分析变化背后的驱动因素
+- 评估趋势的可持续性
+- 字数：150-200字
+
+### 4. 关注点要求（concerns）
+- 指出数据中的异常或风险信号
+- 结合行业风险因素分析
+- 给出具体的关注建议
+- 不要泛泛而谈，要针对该公司具体情况
+- 字数：100-150字
+
+### 5. 行业差异化分析
+- 白酒行业重点关注：品牌溢价能力、毛利率水平、存货周期
+- 银行业重点关注：净息差、不良率、资本充足率（毛利率概念不适用）
+- 科技行业重点关注：研发费用率、营收增速、现金流
+- 制造业重点关注：毛利率变化、产能利用率、成本控制
+
+## ⚠️ 重要：输出格式要求
+1. 你的回答必须是纯JSON格式，不要包含任何markdown标记
+2. 不要输出任何解释性文字、标题或说明
+3. 直接以 { 开头，以 } 结尾
+4. 确保JSON是有效的，可以被JSON.parse()解析
+5. 不要使用代码块（\`\`\`）包裹JSON
+
+正确示例：{"netProfit":{"latestValue":"...","yoyChange":"...",...},...}`,
 };

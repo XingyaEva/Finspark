@@ -1,7 +1,9 @@
 // 股票数据库服务 - D1 本地优先 + Tushare 实时降级
 // 提供统一的股票数据访问接口
+// 支持拼音搜索、模糊匹配、错别字容错
 
 import { TushareService, StockBasic } from './tushare';
+import { toPinyin, toPinyinAbbr, similarity, correctTypo } from './pinyin';
 
 export interface StockRecord {
   id: number;
@@ -76,99 +78,241 @@ export class StockDBService {
   }
 
   /**
-   * 高性能本地搜索 - 单次查询优化
-   * 使用 UNION 合并多种搜索策略，避免多次数据库往返
+   * 增强版本地搜索 - 支持拼音、模糊匹配、错别字容错
    */
   private async searchFromDBFast(keyword: string, limit: number): Promise<StockSearchResult[]> {
     try {
-      const likeKeyword = `%${keyword}%`;
-      const prefixKeyword = `${keyword}%`;
+      // 预处理关键词
+      const originalKeyword = keyword.trim();
+      const likeKeyword = `%${originalKeyword}%`;
+      const prefixKeyword = `${originalKeyword}%`;
       
-      // 判断是否为纯数字（股票代码搜索）
-      const isNumeric = /^\d+$/.test(keyword);
+      // 生成拼音变体
+      const pinyinFull = toPinyin(originalKeyword);
+      const pinyinAbbr = toPinyinAbbr(originalKeyword);
+      const pinyinLike = `%${pinyinFull}%`;
+      const pinyinAbbrLike = `%${pinyinAbbr}%`;
       
-      // 判断是否包含中文
-      const hasChinese = /[\u4e00-\u9fa5]/.test(keyword);
+      // 错别字修正
+      const correctedKeywords = correctTypo(originalKeyword);
       
-      let query: string;
-      let params: (string | number)[];
+      // 判断输入类型
+      const isNumeric = /^\d+$/.test(originalKeyword);
+      const hasChinese = /[\u4e00-\u9fa5]/.test(originalKeyword);
+      const isAllLetter = /^[a-zA-Z]+$/.test(originalKeyword);
+      
+      let results: StockSearchResult[] = [];
       
       if (isNumeric) {
-        // 纯数字：优先股票代码前缀匹配
-        query = `
-          SELECT ts_code, name, industry, market, 
-            CASE 
-              WHEN symbol = ? THEN 100
-              WHEN symbol LIKE ? THEN 80
-              WHEN ts_code LIKE ? THEN 60
-              ELSE 10
-            END as relevance
-          FROM stocks
-          WHERE list_status = 'L'
-            AND (symbol = ? OR symbol LIKE ? OR ts_code LIKE ?)
-          ORDER BY relevance DESC, is_hot DESC, search_count DESC
-          LIMIT ?
-        `;
-        params = [keyword, prefixKeyword, prefixKeyword, keyword, prefixKeyword, prefixKeyword, limit];
+        // 纯数字：股票代码搜索
+        results = await this.searchByCode(originalKeyword, prefixKeyword, limit);
+      } else if (isAllLetter) {
+        // 纯字母：拼音搜索
+        results = await this.searchByPinyin(originalKeyword, pinyinLike, pinyinAbbrLike, limit);
       } else if (hasChinese) {
-        // 中文搜索：名称和行业匹配
-        query = `
-          SELECT ts_code, name, industry, market,
-            CASE 
-              WHEN name = ? THEN 100
-              WHEN name LIKE ? THEN 80
-              WHEN industry LIKE ? THEN 40
-              ELSE 10
-            END as relevance
-          FROM stocks
-          WHERE list_status = 'L'
-            AND (name LIKE ? OR industry LIKE ?)
-          ORDER BY relevance DESC, is_hot DESC, search_count DESC
-          LIMIT ?
-        `;
-        params = [keyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword, limit];
+        // 包含中文：多策略搜索
+        results = await this.searchByChinese(originalKeyword, likeKeyword, correctedKeywords, limit);
+        
+        // 如果直接搜索没有结果，尝试拼音搜索
+        if (results.length === 0 && pinyinFull) {
+          results = await this.searchByPinyin(pinyinFull, pinyinLike, pinyinAbbrLike, limit);
+        }
       } else {
-        // 混合搜索：全字段匹配
-        query = `
-          SELECT ts_code, name, industry, market,
-            CASE 
-              WHEN name = ? OR symbol = ? THEN 100
-              WHEN name LIKE ? OR symbol LIKE ? THEN 80
-              WHEN ts_code LIKE ? THEN 60
-              WHEN industry LIKE ? THEN 40
-              ELSE 10
-            END as relevance
-          FROM stocks
-          WHERE list_status = 'L'
-            AND (name LIKE ? OR symbol LIKE ? OR ts_code LIKE ? OR industry LIKE ?)
-          ORDER BY relevance DESC, is_hot DESC, search_count DESC
-          LIMIT ?
-        `;
-        params = [keyword, keyword, likeKeyword, prefixKeyword, prefixKeyword, likeKeyword, 
-                  likeKeyword, prefixKeyword, prefixKeyword, likeKeyword, limit];
+        // 混合搜索
+        results = await this.searchMixed(originalKeyword, likeKeyword, prefixKeyword, pinyinLike, pinyinAbbrLike, limit);
       }
       
-      const results = await this.db.prepare(query)
-        .bind(...params)
-        .all<{
-          ts_code: string;
-          name: string;
-          industry: string | null;
-          market: string | null;
-          relevance: number;
-        }>();
-
-      return (results.results || []).map(r => ({
-        code: r.ts_code,
-        name: r.name,
-        industry: r.industry,
-        market: r.market,
-        source: 'local' as const,
-      }));
+      // 如果还是没有结果，进行模糊匹配
+      if (results.length === 0) {
+        results = await this.searchFuzzy(originalKeyword, pinyinFull, limit);
+      }
+      
+      return results;
     } catch (error) {
-      console.error('DB fast search error:', error);
+      console.error('DB enhanced search error:', error);
       return [];
     }
+  }
+  
+  /**
+   * 股票代码搜索
+   */
+  private async searchByCode(keyword: string, prefixKeyword: string, limit: number): Promise<StockSearchResult[]> {
+    const query = `
+      SELECT ts_code, name, industry, market, 
+        CASE 
+          WHEN symbol = ? THEN 100
+          WHEN symbol LIKE ? THEN 80
+          WHEN ts_code LIKE ? THEN 60
+          ELSE 10
+        END as relevance
+      FROM stocks
+      WHERE list_status = 'L'
+        AND (symbol = ? OR symbol LIKE ? OR ts_code LIKE ?)
+      ORDER BY relevance DESC, is_hot DESC, search_count DESC
+      LIMIT ?
+    `;
+    const results = await this.db.prepare(query)
+      .bind(keyword, prefixKeyword, prefixKeyword, keyword, prefixKeyword, prefixKeyword, limit)
+      .all<{ ts_code: string; name: string; industry: string | null; market: string | null }>();
+    
+    return (results.results || []).map(r => ({
+      code: r.ts_code, name: r.name, industry: r.industry, market: r.market, source: 'local' as const
+    }));
+  }
+  
+  /**
+   * 拼音搜索
+   */
+  private async searchByPinyin(keyword: string, pinyinLike: string, pinyinAbbrLike: string, limit: number): Promise<StockSearchResult[]> {
+    const keywordLower = keyword.toLowerCase();
+    const query = `
+      SELECT ts_code, name, industry, market,
+        CASE 
+          WHEN pinyin = ? THEN 100
+          WHEN pinyin_abbr = ? THEN 90
+          WHEN pinyin LIKE ? THEN 70
+          WHEN pinyin_abbr LIKE ? THEN 60
+          ELSE 10
+        END as relevance
+      FROM stocks
+      WHERE list_status = 'L'
+        AND (pinyin LIKE ? OR pinyin_abbr LIKE ?)
+      ORDER BY relevance DESC, is_hot DESC, search_count DESC
+      LIMIT ?
+    `;
+    const results = await this.db.prepare(query)
+      .bind(keywordLower, keywordLower, pinyinLike, pinyinAbbrLike, pinyinLike, pinyinAbbrLike, limit)
+      .all<{ ts_code: string; name: string; industry: string | null; market: string | null }>();
+    
+    return (results.results || []).map(r => ({
+      code: r.ts_code, name: r.name, industry: r.industry, market: r.market, source: 'local' as const
+    }));
+  }
+  
+  /**
+   * 中文搜索（支持错别字修正）
+   */
+  private async searchByChinese(keyword: string, likeKeyword: string, correctedKeywords: string[], limit: number): Promise<StockSearchResult[]> {
+    // 构建多关键词的 OR 条件
+    const allKeywords = [keyword, ...correctedKeywords.filter(k => k !== keyword)];
+    const conditions = allKeywords.map(() => 'name LIKE ?').join(' OR ');
+    const industryConditions = allKeywords.map(() => 'industry LIKE ?').join(' OR ');
+    
+    const query = `
+      SELECT ts_code, name, industry, market,
+        CASE 
+          WHEN name = ? THEN 100
+          WHEN name LIKE ? THEN 80
+          WHEN industry LIKE ? THEN 40
+          ELSE 10
+        END as relevance
+      FROM stocks
+      WHERE list_status = 'L'
+        AND ((${conditions}) OR (${industryConditions}))
+      ORDER BY relevance DESC, is_hot DESC, search_count DESC
+      LIMIT ?
+    `;
+    
+    // 构建参数：先是 CASE 语句的参数，然后是 WHERE 条件的参数
+    const params = [
+      keyword, likeKeyword, likeKeyword,
+      ...allKeywords.map(k => `%${k}%`),  // name LIKE 条件
+      ...allKeywords.map(k => `%${k}%`),  // industry LIKE 条件
+      limit
+    ];
+    
+    const results = await this.db.prepare(query)
+      .bind(...params)
+      .all<{ ts_code: string; name: string; industry: string | null; market: string | null }>();
+    
+    return (results.results || []).map(r => ({
+      code: r.ts_code, name: r.name, industry: r.industry, market: r.market, source: 'local' as const
+    }));
+  }
+  
+  /**
+   * 混合搜索
+   */
+  private async searchMixed(keyword: string, likeKeyword: string, prefixKeyword: string, pinyinLike: string, pinyinAbbrLike: string, limit: number): Promise<StockSearchResult[]> {
+    const query = `
+      SELECT ts_code, name, industry, market,
+        CASE 
+          WHEN name = ? OR symbol = ? THEN 100
+          WHEN name LIKE ? OR symbol LIKE ? THEN 80
+          WHEN pinyin LIKE ? OR pinyin_abbr LIKE ? THEN 70
+          WHEN ts_code LIKE ? THEN 60
+          WHEN industry LIKE ? THEN 40
+          ELSE 10
+        END as relevance
+      FROM stocks
+      WHERE list_status = 'L'
+        AND (name LIKE ? OR symbol LIKE ? OR ts_code LIKE ? OR industry LIKE ? OR pinyin LIKE ? OR pinyin_abbr LIKE ?)
+      ORDER BY relevance DESC, is_hot DESC, search_count DESC
+      LIMIT ?
+    `;
+    const results = await this.db.prepare(query)
+      .bind(
+        keyword, keyword, likeKeyword, prefixKeyword, pinyinLike, pinyinAbbrLike, prefixKeyword, likeKeyword,
+        likeKeyword, prefixKeyword, prefixKeyword, likeKeyword, pinyinLike, pinyinAbbrLike,
+        limit
+      )
+      .all<{ ts_code: string; name: string; industry: string | null; market: string | null }>();
+    
+    return (results.results || []).map(r => ({
+      code: r.ts_code, name: r.name, industry: r.industry, market: r.market, source: 'local' as const
+    }));
+  }
+  
+  /**
+   * 模糊匹配搜索（当精确搜索无结果时使用）
+   * 基于相似度算法
+   */
+  private async searchFuzzy(keyword: string, pinyinKeyword: string, limit: number): Promise<StockSearchResult[]> {
+    // 获取所有热门股票进行相似度比对
+    const query = `
+      SELECT ts_code, name, industry, market, pinyin, pinyin_abbr
+      FROM stocks
+      WHERE list_status = 'L'
+      ORDER BY is_hot DESC, search_count DESC
+      LIMIT 500
+    `;
+    const allStocks = await this.db.prepare(query).all<{
+      ts_code: string;
+      name: string;
+      industry: string | null;
+      market: string | null;
+      pinyin: string | null;
+      pinyin_abbr: string | null;
+    }>();
+    
+    if (!allStocks.results || allStocks.results.length === 0) return [];
+    
+    // 计算相似度并排序
+    const scored = allStocks.results.map(stock => {
+      const nameSim = similarity(keyword, stock.name);
+      const pinyinSim = pinyinKeyword && stock.pinyin ? similarity(pinyinKeyword, stock.pinyin) : 0;
+      const abbrSim = pinyinKeyword && stock.pinyin_abbr ? similarity(pinyinKeyword, stock.pinyin_abbr) : 0;
+      
+      // 取最高相似度
+      const maxSim = Math.max(nameSim, pinyinSim, abbrSim);
+      
+      return { stock, similarity: maxSim };
+    });
+    
+    // 过滤相似度大于 0.3 的结果，并按相似度排序
+    const filtered = scored
+      .filter(item => item.similarity > 0.3)
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, limit);
+    
+    return filtered.map(item => ({
+      code: item.stock.ts_code,
+      name: item.stock.name,
+      industry: item.stock.industry,
+      market: item.stock.market,
+      source: 'local' as const
+    }));
   }
 
   /**
@@ -385,6 +529,59 @@ export class StockDBService {
       };
     } catch (error) {
       return { total: 0, hot: 0 };
+    }
+  }
+  
+  /**
+   * 更新股票的拼音字段
+   * 用于支持拼音搜索
+   */
+  async updatePinyinFields(): Promise<{ updated: number; errors: number }> {
+    let updated = 0;
+    let errors = 0;
+    
+    try {
+      // 获取所有没有拼音的股票
+      const stocks = await this.db.prepare(
+        'SELECT id, name FROM stocks WHERE pinyin IS NULL OR pinyin = ""'
+      ).all<{ id: number; name: string }>();
+      
+      if (!stocks.results || stocks.results.length === 0) {
+        console.log('[StockDB] 所有股票拼音已更新');
+        return { updated: 0, errors: 0 };
+      }
+      
+      console.log(`[StockDB] 需要更新拼音的股票数量: ${stocks.results.length}`);
+      
+      // 批量更新（每次 10 条）
+      const batchSize = 10;
+      for (let i = 0; i < stocks.results.length; i += batchSize) {
+        const batch = stocks.results.slice(i, i + batchSize);
+        
+        // 使用事务批量更新
+        const statements = batch.map(stock => {
+          const pinyin = toPinyin(stock.name);
+          const pinyinAbbr = toPinyinAbbr(stock.name);
+          return this.db.prepare(
+            'UPDATE stocks SET pinyin = ?, pinyin_abbr = ? WHERE id = ?'
+          ).bind(pinyin, pinyinAbbr, stock.id);
+        });
+        
+        try {
+          await this.db.batch(statements);
+          updated += batch.length;
+        } catch (err) {
+          console.error(`[StockDB] 批量更新拼音失败:`, err);
+          errors += batch.length;
+        }
+      }
+      
+      console.log(`[StockDB] 拼音更新完成: 成功 ${updated}, 失败 ${errors}`);
+      
+      return { updated, errors };
+    } catch (error) {
+      console.error('[StockDB] 更新拼音字段失败:', error);
+      return { updated, errors };
     }
   }
 }

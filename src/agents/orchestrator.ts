@@ -26,11 +26,14 @@ import type {
   ValuationResult,
   FinalConclusionResult,
   AnalysisProgress,
+  TrendInterpretations,
+  TrendInterpretationCache,
 } from '../types';
 
 export interface OrchestratorConfig {
   vectorEngine: VectorEngineService;
   tushare: TushareService;
+  cache?: KVNamespace;  // 用于趋势解读缓存
   onProgress?: (progress: AnalysisProgress) => void;
 }
 
@@ -58,13 +61,18 @@ export interface FinancialData {
 export class AnalysisOrchestrator {
   private vectorEngine: VectorEngineService;
   private tushare: TushareService;
+  private cache?: KVNamespace;
   private onProgress?: (progress: AnalysisProgress) => void;
   private completedAgents: string[] = [];
   private totalAgents = 10;
 
+  // 趋势解读缓存TTL：90天（一个季度）
+  private static TREND_CACHE_TTL = 90 * 24 * 60 * 60;
+
   constructor(config: OrchestratorConfig) {
     this.vectorEngine = config.vectorEngine;
     this.tushare = config.tushare;
+    this.cache = config.cache;
     this.onProgress = config.onProgress;
   }
 
@@ -76,7 +84,7 @@ export class AnalysisOrchestrator {
     this.completedAgents = [];
 
     // 计算需要执行的Agent数量
-    this.totalAgents = 7; // 基础Agent数量
+    this.totalAgents = 8; // 基础Agent数量（包含趋势解读Agent）
     if (options.includeBusinessModel) this.totalAgents++;
     if (options.includeForecast) this.totalAgents++;
     this.totalAgents++; // Valuation（估值评估，始终执行）
@@ -104,6 +112,15 @@ export class AnalysisOrchestrator {
     this.markCompleted('PROFITABILITY');
     this.markCompleted('BALANCE_SHEET');
     this.markCompleted('CASH_FLOW');
+
+    // 3.5 趋势解读Agent - 在三表分析完成后执行（可利用分析结果）
+    this.reportProgress('趋势解读');
+    const trendInterpretations = await this.runTrendInterpretationAgent(
+      financialData,
+      options,
+      { profitabilityResult, balanceSheetResult, cashFlowResult }
+    );
+    this.markCompleted('TREND_INTERPRETATION');
 
     // 4. Phase 2: 依赖执行
     this.reportProgress('深度分析');
@@ -201,6 +218,7 @@ export class AnalysisOrchestrator {
       businessModelResult,
       forecastResult,
       valuationResult,
+      trendInterpretations,
       finalConclusion,
     };
   }
@@ -856,6 +874,278 @@ ${JSON.stringify(allResults, null, 2)}
       timestamp: new Date(),
       ...this.parseJsonResult(result, 'FINAL_CONCLUSION'),
     } as FinalConclusionResult;
+  }
+
+  /**
+   * 运行趋势解读Agent
+   * 在三表分析完成后执行，利用分析结果生成7个核心指标的趋势解读
+   * 支持季度级别缓存（同一公司一季度内复用）
+   */
+  private async runTrendInterpretationAgent(
+    financialData: FinancialData,
+    options: AnalysisOptions,
+    analysisResults: {
+      profitabilityResult: ProfitabilityResult;
+      balanceSheetResult: BalanceSheetResult;
+      cashFlowResult: CashFlowResult;
+    }
+  ): Promise<TrendInterpretations | undefined> {
+    const { companyCode, companyName } = options;
+    
+    // 获取最新报告期（用于缓存key和过期判断）
+    const latestPeriod = this.getLatestPeriod(financialData);
+    const cacheKey = `trend_interpretation:${companyCode}:${latestPeriod}`;
+    
+    // 1. 尝试从缓存读取
+    if (this.cache) {
+      try {
+        const cached = await this.cache.get(cacheKey, 'json') as TrendInterpretationCache | null;
+        if (cached && cached.latestPeriod === latestPeriod) {
+          console.log(`[TrendInterpretation] 命中缓存: ${companyName} (${latestPeriod})`);
+          return cached.interpretations;
+        }
+      } catch (error) {
+        console.warn(`[TrendInterpretation] 缓存读取失败:`, error);
+      }
+    }
+    
+    // 2. 获取行业信息
+    const industry = await this.getCompanyIndustry(companyCode);
+    
+    // 默认行业配置（防止 INDUSTRY_CHARACTERISTICS 未定义）
+    const defaultIndustryConfig = {
+      description: '综合分析该公司的财务表现',
+      benchmarks: { grossMargin: 30, netMargin: 10, roe: 15 },
+      keyFactors: ['盈利能力', '成长性', '财务健康', '行业地位'],
+      risks: ['宏观经济', '行业竞争', '经营风险'],
+    };
+    
+    // 安全获取行业配置
+    const industryCharacteristics = AGENT_PROMPTS.INDUSTRY_CHARACTERISTICS as Record<string, unknown> | undefined;
+    const industryConfig = industryCharacteristics?.[industry] 
+      || industryCharacteristics?.['default'] 
+      || defaultIndustryConfig;
+    
+    // 3. 准备财务数据（合并 income 和 finaIndicator，取最近12期）
+    const mergedData = this.mergeFinancialData(financialData);
+    
+    // 4. 准备分析上下文（从三表分析结果提取关键信息）
+    const analysisContext = this.extractAnalysisContext(analysisResults);
+    
+    // 5. 构建 Prompt
+    const prompt = this.buildTrendInterpretationPrompt(
+      companyName,
+      companyCode,
+      industry,
+      industryConfig as { description: string; benchmarks: Record<string, number | null>; keyFactors: string[]; risks: string[] },
+      mergedData,
+      analysisContext
+    );
+    
+    // 6. 调用AI生成趋势解读
+    try {
+      const result = await this.vectorEngine.analyzeFinancialReport(
+        AGENT_PROMPTS.TREND_INTERPRETATION,
+        prompt
+      );
+      
+      const interpretations = this.parseJsonResult(result, 'TREND_INTERPRETATION') as TrendInterpretations;
+      
+      // 7. 写入缓存（90天有效期）
+      if (this.cache && interpretations) {
+        const cacheData: TrendInterpretationCache = {
+          companyCode,
+          companyName,
+          industry,
+          latestPeriod,
+          interpretations,
+          generatedAt: new Date().toISOString(),
+          expiresAt: this.calculateNextQuarterDate(),
+        };
+        
+        try {
+          await this.cache.put(cacheKey, JSON.stringify(cacheData), {
+            expirationTtl: AnalysisOrchestrator.TREND_CACHE_TTL,
+          });
+          console.log(`[TrendInterpretation] 已缓存: ${companyName} (${latestPeriod})`);
+        } catch (error) {
+          console.warn(`[TrendInterpretation] 缓存写入失败:`, error);
+        }
+      }
+      
+      return interpretations;
+    } catch (error) {
+      console.error(`[TrendInterpretation] AI分析失败:`, error);
+      return undefined;
+    }
+  }
+
+  /**
+   * 获取公司所属行业
+   */
+  private async getCompanyIndustry(tsCode: string): Promise<string> {
+    try {
+      const stockInfo = await this.tushare.getStockBasic(tsCode);
+      return stockInfo?.industry || 'default';
+    } catch {
+      return 'default';
+    }
+  }
+
+  /**
+   * 获取最新报告期
+   */
+  private getLatestPeriod(financialData: FinancialData): string {
+    const periods: string[] = [];
+    
+    financialData.income.forEach(item => {
+      if (item.end_date) periods.push(item.end_date);
+    });
+    
+    financialData.finaIndicator?.forEach(item => {
+      if (item.end_date) periods.push(item.end_date);
+    });
+    
+    return periods.sort().reverse()[0] || '';
+  }
+
+  /**
+   * 合并 income 和 finaIndicator 数据
+   */
+  private mergeFinancialData(financialData: FinancialData): Array<Record<string, unknown>> {
+    const dataMap = new Map<string, Record<string, unknown>>();
+    
+    // 从 income 提取数据
+    financialData.income.forEach(item => {
+      if (item.end_date) {
+        dataMap.set(item.end_date, {
+          end_date: item.end_date,
+          ann_date: item.ann_date,
+          n_income_attr_p: item.n_income_attr_p,  // 归母净利润
+          total_revenue: item.total_revenue,      // 营业收入
+          basic_eps: item.basic_eps,              // 每股收益
+        });
+      }
+    });
+    
+    // 从 finaIndicator 补充数据
+    financialData.finaIndicator?.forEach(item => {
+      if (item.end_date) {
+        const existing = dataMap.get(item.end_date) || { end_date: item.end_date };
+        dataMap.set(item.end_date, {
+          ...existing,
+          gross_margin: item.gross_margin,        // 毛利率
+          netprofit_margin: item.netprofit_margin, // 净利率
+          roe: item.roe,                          // ROE
+          debt_to_assets: item.debt_to_assets,    // 资产负债率
+          netprofit_yoy: item.netprofit_yoy,      // 净利润同比
+          or_yoy: item.or_yoy,                    // 营收同比
+          eps: item.eps || existing.basic_eps,    // 每股收益
+        });
+      }
+    });
+    
+    // 按日期排序，取最近12期
+    return Array.from(dataMap.values())
+      .sort((a, b) => String(a.end_date).localeCompare(String(b.end_date)))
+      .slice(-12);
+  }
+
+  /**
+   * 从三表分析结果提取关键上下文
+   */
+  private extractAnalysisContext(analysisResults: {
+    profitabilityResult: ProfitabilityResult;
+    balanceSheetResult: BalanceSheetResult;
+    cashFlowResult: CashFlowResult;
+  }): string {
+    const { profitabilityResult, balanceSheetResult, cashFlowResult } = analysisResults;
+    
+    return `
+## 利润表分析摘要
+- 营收趋势: ${profitabilityResult.revenueAnalysis?.trend || '未知'}
+- 营收增长率: ${profitabilityResult.revenueAnalysis?.growthRate || '未知'}
+- 盈利可持续性: ${profitabilityResult.sustainability?.conclusion || '未知'}
+
+## 资产负债表分析摘要
+- 财务健康状况: ${balanceSheetResult.financialHealth?.conclusion || '未知'}
+- 负债水平: ${balanceSheetResult.leverageAnalysis?.debtLevel || '未知'}
+- 流动性评估: ${balanceSheetResult.financialHealth?.liquidity || '未知'}
+
+## 现金流分析摘要
+- 经营现金流质量: ${cashFlowResult.operatingCashFlow?.quality || '未知'}
+- 自由现金流趋势: ${cashFlowResult.freeCashFlow?.trend || '未知'}
+- 造血能力: ${cashFlowResult.operatingCashFlow?.sustainability || '未知'}
+`;
+  }
+
+  /**
+   * 构建趋势解读 Prompt
+   */
+  private buildTrendInterpretationPrompt(
+    companyName: string,
+    companyCode: string,
+    industry: string,
+    industryConfig: { description: string; benchmarks: Record<string, number | null>; keyFactors: string[]; risks: string[] },
+    mergedData: Array<Record<string, unknown>>,
+    analysisContext: string
+  ): string {
+    const benchmarks = industryConfig.benchmarks || {};
+    
+    return `
+## 公司信息
+- 公司名称：${companyName}
+- 股票代码：${companyCode}
+- 所属行业：${industry}
+
+## 行业特征
+${industryConfig.description}
+
+## 行业关键因素
+${industryConfig.keyFactors?.join('、') || '无'}
+
+## 行业风险因素
+${industryConfig.risks?.join('、') || '无'}
+
+## 行业基准值参考
+- 毛利率基准: ${benchmarks.grossMargin ?? '无'}%
+- 净利率基准: ${benchmarks.netMargin ?? '无'}%
+- ROE基准: ${benchmarks.roe ?? '无'}%
+
+## 财务数据（最近12期，已合并income和finaIndicator）
+${JSON.stringify(mergedData, null, 2)}
+
+## 三表分析摘要（参考）
+${analysisContext}
+
+请根据以上信息，为7个核心指标生成专业的趋势解读。
+`;
+  }
+
+  /**
+   * 计算下一季度日期（用于缓存过期）
+   */
+  private calculateNextQuarterDate(): string {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    
+    // 确定下一个季度的月份
+    let nextQuarterMonth: number;
+    let nextQuarterYear = currentYear;
+    
+    if (currentMonth < 3) {
+      nextQuarterMonth = 4;  // Q1结束 -> 4月
+    } else if (currentMonth < 6) {
+      nextQuarterMonth = 7;  // Q2结束 -> 7月
+    } else if (currentMonth < 9) {
+      nextQuarterMonth = 10; // Q3结束 -> 10月
+    } else {
+      nextQuarterMonth = 1;  // Q4结束 -> 次年1月
+      nextQuarterYear++;
+    }
+    
+    return new Date(nextQuarterYear, nextQuarterMonth - 1, 30).toISOString();
   }
 
   /**

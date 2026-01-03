@@ -7,6 +7,7 @@ import { createStockDBService } from '../services/stockdb';
 import { createReportsService } from '../services/reports';
 import { createComicService } from '../services/comic';
 import { createOrchestrator } from '../agents/orchestrator';
+import { AGENT_PROMPTS } from '../agents/prompts';
 import { optionalAuthMiddleware } from '../middleware/auth';
 import type { Bindings, StartAnalysisRequest, AnalysisProgress, AnalysisReport } from '../types';
 
@@ -66,6 +67,27 @@ api.get('/db/status', async (c) => {
   } catch (error) {
     console.error('DB status error:', error);
     return c.json({ success: false, error: '检查数据库状态失败' }, 500);
+  }
+});
+
+// ============ 更新拼音字段（用于搜索增强）============
+api.post('/db/update-pinyin', async (c) => {
+  try {
+    if (!c.env.DB) {
+      return c.json({ success: false, error: 'D1 数据库未配置' }, 503);
+    }
+
+    const stockDB = createStockDBService({ db: c.env.DB });
+    const result = await stockDB.updatePinyinFields();
+    
+    return c.json({
+      success: true,
+      message: '拼音字段更新完成',
+      ...result
+    });
+  } catch (error) {
+    console.error('Update pinyin error:', error);
+    return c.json({ success: false, error: '更新拼音字段失败' }, 500);
   }
 });
 
@@ -417,6 +439,7 @@ api.post('/analyze/start', optionalAuthMiddleware(), async (c) => {
     const orchestrator = createOrchestrator({
       vectorEngine,
       tushare,
+      cache,  // 用于趋势解读缓存
       onProgress: async (progress) => {
         // 实时更新进度到 KV/D1
         if (currentReportsService) {
@@ -874,6 +897,7 @@ api.post('/analyze/force-reanalyze', optionalAuthMiddleware(), async (c) => {
     const orchestrator = createOrchestrator({
       vectorEngine,
       tushare,
+      cache,  // 用于趋势解读缓存
       onProgress: async (progress) => {
         if (currentReportsService) {
           await currentReportsService.updateProgress(reportId, progress);
@@ -1064,6 +1088,198 @@ api.get('/stock/hot', async (c) => {
   ];
 
   return c.json({ success: true, data: defaultHotStocks, source: 'fallback' });
+});
+
+// ============ 趋势解读 API ============
+// 按需生成/获取趋势解读（用于旧缓存报告补充解读）
+api.get('/analyze/trend-interpretation/:code', async (c) => {
+  const companyCode = c.req.param('code');
+  
+  if (!companyCode) {
+    return c.json({ success: false, error: '请提供股票代码' }, 400);
+  }
+  
+  try {
+    const cache = c.env.CACHE;
+    
+    // 创建服务
+    const tushare = createTushareService({
+      token: c.env.TUSHARE_TOKEN || '',
+      cache: cache,
+      useProxy: true,
+    });
+    
+    const vectorEngine = createVectorEngineService(c.env.VECTORENGINE_API_KEY || '');
+    
+    // 获取股票基本信息
+    const stockInfo = await tushare.getStockBasic(companyCode).catch(() => null);
+    const companyName = stockInfo?.name || companyCode;
+    const industry = stockInfo?.industry || 'default';
+    
+    // 获取财务数据
+    const [income, finaIndicator] = await Promise.all([
+      tushare.getIncomeStatement(companyCode).catch(() => []),
+      tushare.getFinaIndicator(companyCode).catch(() => []),
+    ]);
+    
+    // 获取最新报告期
+    const periods: string[] = [];
+    income.forEach((item: { end_date?: string }) => {
+      if (item.end_date) periods.push(item.end_date);
+    });
+    finaIndicator.forEach((item: { end_date?: string }) => {
+      if (item.end_date) periods.push(item.end_date);
+    });
+    const latestPeriod = periods.sort().reverse()[0] || '';
+    
+    // 检查缓存
+    const cacheKey = `trend_interpretation:${companyCode}:${latestPeriod}`;
+    if (cache) {
+      try {
+        const cached = await cache.get(cacheKey, 'json');
+        if (cached) {
+          console.log(`[TrendInterpretation API] 缓存命中: ${companyCode}`);
+          return c.json({
+            success: true,
+            fromCache: true,
+            data: (cached as { interpretations?: unknown }).interpretations || cached,
+          });
+        }
+      } catch (e) {
+        console.warn('[TrendInterpretation API] 缓存读取失败:', e);
+      }
+    }
+    
+    // 合并数据
+    const dataMap = new Map<string, Record<string, unknown>>();
+    income.forEach((item: { end_date?: string; ann_date?: string; n_income_attr_p?: number; total_revenue?: number; basic_eps?: number }) => {
+      if (item.end_date) {
+        dataMap.set(item.end_date, {
+          end_date: item.end_date,
+          ann_date: item.ann_date,
+          n_income_attr_p: item.n_income_attr_p,
+          total_revenue: item.total_revenue,
+          basic_eps: item.basic_eps,
+        });
+      }
+    });
+    finaIndicator.forEach((item: { end_date?: string; gross_margin?: number; netprofit_margin?: number; roe?: number; debt_to_assets?: number; netprofit_yoy?: number; or_yoy?: number; eps?: number }) => {
+      if (item.end_date) {
+        const existing = dataMap.get(item.end_date) || { end_date: item.end_date };
+        dataMap.set(item.end_date, {
+          ...existing,
+          gross_margin: item.gross_margin,
+          netprofit_margin: item.netprofit_margin,
+          roe: item.roe,
+          debt_to_assets: item.debt_to_assets,
+          netprofit_yoy: item.netprofit_yoy,
+          or_yoy: item.or_yoy,
+          eps: item.eps || (existing as { basic_eps?: number }).basic_eps,
+        });
+      }
+    });
+    
+    const mergedData = Array.from(dataMap.values())
+      .sort((a, b) => String(a.end_date).localeCompare(String(b.end_date)))
+      .slice(-12);
+    
+    // 构建 Prompt 并调用 AI (AGENT_PROMPTS 已在文件顶部静态导入)
+    
+    // 默认行业配置
+    const defaultIndustryConfig = {
+      description: '综合分析该公司的财务表现',
+      benchmarks: { grossMargin: 30, netMargin: 10, roe: 15 },
+      keyFactors: ['盈利能力', '成长性', '财务健康', '行业地位'],
+      risks: ['宏观经济', '行业竞争', '经营风险'],
+    };
+    
+    // 获取行业配置，如果没有则使用默认配置
+    const industryCharacteristics = AGENT_PROMPTS.INDUSTRY_CHARACTERISTICS as Record<string, typeof defaultIndustryConfig> | undefined;
+    const industryConfig = industryCharacteristics?.[industry] || industryCharacteristics?.['default'] || defaultIndustryConfig;
+    
+    const prompt = `
+## 公司信息
+- 公司名称：${companyName}
+- 股票代码：${companyCode}
+- 所属行业：${industry}
+
+## 行业特征
+${industryConfig.description || '综合分析该公司的财务表现'}
+
+## 行业基准值参考
+- 毛利率基准: ${industryConfig.benchmarks?.grossMargin ?? '无'}%
+- 净利率基准: ${industryConfig.benchmarks?.netMargin ?? '无'}%
+- ROE基准: ${industryConfig.benchmarks?.roe ?? '无'}%
+
+## 财务数据（最近12期）
+${JSON.stringify(mergedData, null, 2)}
+
+请根据以上信息，为7个核心指标（netProfit, revenue, eps, grossMargin, netMargin, roe, debtRatio）生成专业的趋势解读。
+`;
+
+    const result = await vectorEngine.analyzeFinancialReportJson(
+      AGENT_PROMPTS.TREND_INTERPRETATION,
+      prompt
+    );
+    
+    // 解析结果
+    console.log('[TrendInterpretation API] AI 原始返回长度:', result?.length || 0);
+    
+    let interpretations;
+    try {
+      interpretations = JSON.parse(result);
+    } catch {
+      // 尝试提取 markdown 代码块中的 JSON
+      const jsonMatch = result.match(/```json\n?([\s\S]*?)\n?```/);
+      if (jsonMatch) {
+        interpretations = JSON.parse(jsonMatch[1]);
+      } else {
+        // 尝试提取纯 JSON 对象
+        const objMatch = result.match(/\{[\s\S]*\}/);
+        if (objMatch) {
+          interpretations = JSON.parse(objMatch[0]);
+        } else {
+          console.error('[TrendInterpretation API] 无法解析AI返回:', result?.substring(0, 500));
+        }
+      }
+    }
+    
+    // 如果解析失败，返回空对象
+    if (!interpretations) {
+      console.error('[TrendInterpretation API] 解析失败，返回空数据');
+      interpretations = {};
+    }
+    
+    console.log('[TrendInterpretation API] 解析完成，指标数量:', Object.keys(interpretations).length);
+    
+    // 写入缓存
+    if (cache && interpretations) {
+      const cacheData = {
+        companyCode,
+        companyName,
+        industry,
+        latestPeriod,
+        interpretations,
+        generatedAt: new Date().toISOString(),
+      };
+      await cache.put(cacheKey, JSON.stringify(cacheData), {
+        expirationTtl: 90 * 24 * 60 * 60, // 90天
+      }).catch(e => console.warn('[TrendInterpretation API] 缓存写入失败:', e));
+    }
+    
+    return c.json({
+      success: true,
+      fromCache: false,
+      data: interpretations,
+    });
+  } catch (error) {
+    console.error('[TrendInterpretation API] Error:', error);
+    return c.json({ 
+      success: false, 
+      error: '生成趋势解读失败',
+      details: error instanceof Error ? error.message : String(error)
+    }, 500);
+  }
 });
 
 // ============ 获取图表数据 ============

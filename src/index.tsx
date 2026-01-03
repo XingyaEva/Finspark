@@ -653,7 +653,7 @@ app.get('/analysis', (c) => {
         .comic-long-card { max-width: 680px; margin: 0 auto; }
         .comic-long-panel { position: relative; }
         .comic-long-panel::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
-        .comic-grid-panel { min-height: 280px; }
+        .comic-grid-panel { min-height: auto; }
         .comic-grid-card .comic-grid-panel:nth-child(odd) { border-right: 1px solid rgba(100, 100, 120, 0.3); }
         .comic-grid-card .comic-grid-panel:nth-child(-n+6) { border-bottom: 1px solid rgba(100, 100, 120, 0.3); }
         .comic-highlights { border-top: 1px solid rgba(212, 175, 55, 0.3); }
@@ -939,6 +939,10 @@ app.get('/analysis', (c) => {
                                     <option value="annual">仅年报</option>
                                     <option value="semi">仅中报</option>
                                 </select>
+                                <select id="chartDepthSelect" class="period-select" onchange="updateChartDepth(this.value)">
+                                    <option value="12">近12期</option>
+                                    <option value="20">长期趋势(20期)</option>
+                                </select>
                             </div>
                         </div>
                         
@@ -949,6 +953,9 @@ app.get('/analysis', (c) => {
                             </button>
                             <button class="chart-tab" data-chart="revenue" onclick="switchChartTab('revenue', this)">
                                 <i class="fas fa-shopping-cart mr-1"></i>营业收入
+                            </button>
+                            <button class="chart-tab" data-chart="operatingProfit" onclick="switchChartTab('operatingProfit', this)">
+                                <i class="fas fa-chart-bar mr-1"></i>营业利润
                             </button>
                             <button class="chart-tab" data-chart="eps" onclick="switchChartTab('eps', this)">
                                 <i class="fas fa-hand-holding-usd mr-1"></i>每股收益
@@ -967,50 +974,91 @@ app.get('/analysis', (c) => {
                             </button>
                         </div>
                         
-                        <!-- 图例说明 -->
-                        <div class="chart-legend mb-3">
-                            <div class="chart-legend-item">
-                                <div class="chart-legend-dot" style="background: #3b82f6;"></div>
-                                <span id="chartValueLabel">归母净利润</span>
+                        <!-- 图表+解读面板 并排布局 -->
+                        <div class="flex flex-col lg:flex-row gap-4">
+                            <!-- 左侧：图表区域 (60%) -->
+                            <div class="lg:w-3/5 w-full">
+                                <!-- 图例说明 -->
+                                <div class="chart-legend mb-3">
+                                    <div class="chart-legend-item">
+                                        <div class="chart-legend-dot" style="background: #3b82f6;"></div>
+                                        <span id="chartValueLabel">归母净利润</span>
+                                    </div>
+                                    <div class="chart-legend-item">
+                                        <div class="chart-legend-dot" style="background: #f97316;"></div>
+                                        <span>同比</span>
+                                    </div>
+                                </div>
+                                
+                                <!-- ECharts图表容器 -->
+                                <div id="mainFinancialChart" class="chart-container"></div>
+                                
+                                <!-- 数据来源说明 -->
+                                <div class="mt-3 text-xs text-gray-500 flex items-center justify-between">
+                                    <span>注：最新数据来源于 <span id="chartLatestPeriod">--</span></span>
+                                    <span id="chartDataDisclaimer">数据仅供参考</span>
+                                </div>
                             </div>
-                            <div class="chart-legend-item">
-                                <div class="chart-legend-dot" style="background: #f97316;"></div>
-                                <span>同比</span>
+                            
+                            <!-- 右侧：趋势解读面板 (40%) -->
+                            <div class="lg:w-2/5 w-full">
+                                <div id="trendInterpretationPanel" class="bg-gradient-to-br from-purple-900/30 to-blue-900/30 rounded-xl p-4 border border-purple-600/30 h-full">
+                                    <!-- 面板标题 -->
+                                    <div class="flex items-center gap-2 mb-4 pb-2 border-b border-purple-600/30">
+                                        <i class="fas fa-brain text-purple-400"></i>
+                                        <span id="interpretationTitle" class="font-semibold text-purple-300">归母净利润趋势解读</span>
+                                    </div>
+                                    
+                                    <!-- 数据概览 -->
+                                    <div class="bg-gray-800/50 rounded-lg p-3 mb-3">
+                                        <div class="flex items-center gap-2 mb-2">
+                                            <i class="fas fa-chart-line text-blue-400 text-xs"></i>
+                                            <span class="text-xs text-gray-400">数据概览</span>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <div class="text-xs text-gray-500">最新值</div>
+                                                <div id="interpretationLatestValue" class="text-xl font-bold text-white">--</div>
+                                            </div>
+                                            <div>
+                                                <div class="text-xs text-gray-500">同比</div>
+                                                <div id="interpretationYoyChange" class="text-xl font-bold text-green-400">--</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- 趋势判断 -->
+                                    <div class="bg-gray-800/50 rounded-lg p-3 mb-3">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <div class="flex items-center gap-2">
+                                                <i class="fas fa-compass text-yellow-400 text-xs"></i>
+                                                <span class="text-xs text-gray-400">趋势判断</span>
+                                            </div>
+                                            <span id="interpretationTrendBadge" class="px-2 py-0.5 rounded text-xs font-semibold bg-green-500/20 text-green-400">上升</span>
+                                        </div>
+                                        <p id="interpretationTrendDesc" class="text-sm text-gray-300">近12期整体呈上升趋势。峰值出现在2024年报</p>
+                                    </div>
+                                    
+                                    <!-- 深度洞察 -->
+                                    <div class="bg-gray-800/50 rounded-lg p-3 mb-3">
+                                        <div class="flex items-center gap-2 mb-2">
+                                            <i class="fas fa-lightbulb text-amber-400 text-xs"></i>
+                                            <span class="text-xs text-gray-400">深度洞察</span>
+                                        </div>
+                                        <p id="interpretationInsight" class="text-sm text-gray-300 leading-relaxed">加载中...</p>
+                                    </div>
+                                    
+                                    <!-- 关注点 -->
+                                    <div class="bg-gradient-to-r from-red-900/20 to-orange-900/20 rounded-lg p-3 border border-red-600/20">
+                                        <div class="flex items-center gap-2 mb-2">
+                                            <i class="fas fa-exclamation-triangle text-red-400 text-xs"></i>
+                                            <span class="text-xs text-gray-400">关注点</span>
+                                        </div>
+                                        <p id="interpretationConcerns" class="text-sm text-gray-300 leading-relaxed">加载中...</p>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        
-                        <!-- ECharts图表容器 -->
-                        <div id="mainFinancialChart" class="chart-container"></div>
-                        
-                        <!-- 数据来源说明 -->
-                        <div class="mt-3 text-xs text-gray-500 flex items-center justify-between">
-                            <span>注：最新数据来源于 <span id="chartLatestPeriod">--</span></span>
-                            <span id="chartDataDisclaimer">数据仅供参考</span>
-                        </div>
-                    </div>
-                    
-                    <!-- 利润表详细图表 -->
-                    <div id="incomeChartsSection" class="mb-6 bg-gray-800/40 rounded-xl p-4 border border-gray-700">
-                        <div class="flex items-center gap-2 mb-4">
-                            <i class="fas fa-file-invoice-dollar text-green-400"></i>
-                            <span class="font-semibold text-white">利润表</span>
-                        </div>
-                        
-                        <!-- 利润表Tab -->
-                        <div class="flex flex-wrap gap-2 mb-4 pb-3 border-b border-gray-700">
-                            <button class="chart-tab active" data-chart="incomeNetProfit" onclick="switchIncomeChartTab('incomeNetProfit', this)">
-                                归母净利润
-                            </button>
-                            <button class="chart-tab" data-chart="incomeOperating" onclick="switchIncomeChartTab('incomeOperating', this)">
-                                营业利润
-                            </button>
-                            <button class="chart-tab" data-chart="incomeRevenue" onclick="switchIncomeChartTab('incomeRevenue', this)">
-                                营业收入
-                            </button>
-                        </div>
-                        
-                        <!-- 利润表图表 -->
-                        <div id="incomeChart" class="chart-container"></div>
                     </div>
                     
                     <!-- 三大报表分析卡片 -->
@@ -1316,14 +1364,14 @@ app.get('/analysis', (c) => {
             <div class="mb-6">
                 <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-th mr-2"></i>展示布局</h4>
                 <div class="grid grid-cols-2 gap-3">
-                    <label class="layout-option cursor-pointer p-3 rounded-lg border-2 border-yellow-500 bg-yellow-900/20 text-center" data-layout="single-column">
-                        <input type="radio" name="displayLayout" value="single-column" checked class="hidden">
+                    <label class="layout-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-yellow-400 text-center" data-layout="single-column">
+                        <input type="radio" name="displayLayout" value="single-column" class="hidden">
                         <div class="text-2xl mb-2">📜</div>
                         <div class="text-sm text-yellow-300 font-semibold">单列长图</div>
                         <div class="text-xs text-gray-400 mt-1">1列 × 8行 纵向排列</div>
                     </label>
-                    <label class="layout-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-blue-400 text-center" data-layout="double-column">
-                        <input type="radio" name="displayLayout" value="double-column" class="hidden">
+                    <label class="layout-option cursor-pointer p-3 rounded-lg border-2 border-blue-500 bg-blue-900/20 text-center" data-layout="double-column">
+                        <input type="radio" name="displayLayout" value="double-column" checked class="hidden">
                         <div class="text-2xl mb-2">🖼️</div>
                         <div class="text-sm text-blue-300 font-semibold">双列网格</div>
                         <div class="text-xs text-gray-400 mt-1">2列 × 4行 紧凑展示</div>
@@ -1343,6 +1391,56 @@ app.get('/analysis', (c) => {
                         <input type="radio" name="outputFormat" value="vertical-scroll" class="mr-2 accent-yellow-500">
                         <span class="text-gray-300">📱 微信公众号长图</span>
                     </label>
+                </div>
+            </div>
+            
+            <!-- 高质量模式选项 -->
+            <div class="mb-6 border-t border-gray-700 pt-4">
+                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-gem mr-2"></i>图片质量增强</h4>
+                
+                <!-- 选项1: Nano Banana 模式 (默认) -->
+                <div class="mb-3 p-3 rounded-lg border-2 border-yellow-500 bg-yellow-900/20 transition-colors">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center">
+                            <label class="flex items-center cursor-pointer">
+                                <input type="radio" name="qualityMode" value="nanoBanana" checked class="mr-2 accent-yellow-500 w-4 h-4">
+                                <span class="text-yellow-300 font-semibold">🍌 Nano Banana 模式</span>
+                            </label>
+                            <span class="ml-2 px-2 py-0.5 bg-yellow-600 text-xs text-black font-bold rounded">默认推荐</span>
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-400 mt-1 ml-6">
+                        使用结构化JSON提示词，生成高质量信息图表风格漫画
+                    </p>
+                </div>
+                
+                <!-- 选项2: Comic Prompt Builder 模式 -->
+                <div class="mb-3 p-3 rounded-lg border border-gray-700 hover:border-cyan-600/50 transition-colors">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center">
+                            <label class="flex items-center cursor-pointer">
+                                <input type="radio" name="qualityMode" value="promptBuilder" class="mr-2 accent-cyan-500 w-4 h-4">
+                                <span class="text-gray-300">🎨 Comic Prompt Builder</span>
+                            </label>
+                            <span class="ml-2 px-2 py-0.5 bg-cyan-600 text-xs text-white rounded">实验性</span>
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1 ml-6">
+                        参考 <a href="https://prompt.aigc.green/" target="_blank" class="text-cyan-400 hover:underline">prompt.aigc.green</a> 专业摄影参数结构
+                    </p>
+                </div>
+                
+                <!-- 选项3: 标准模式 -->
+                <div class="p-3 rounded-lg border border-gray-700 hover:border-gray-500 transition-colors">
+                    <div class="flex items-center">
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="qualityMode" value="standard" class="mr-2 accent-gray-500 w-4 h-4">
+                            <span class="text-gray-400">📷 标准模式</span>
+                        </label>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1 ml-6">
+                        快速生成，质量一般
+                    </p>
                 </div>
             </div>
             
@@ -1385,7 +1483,7 @@ app.get('/analysis', (c) => {
         let selectedCharacterSet = 'nezha-movie';
         let selectedCharacterId = 'nezha';
         let selectedOutputFormat = 'grid';
-        let selectedDisplayLayout = 'single-column'; // 'single-column' or 'double-column'
+        let selectedDisplayLayout = 'double-column'; // 默认双列布局 'single-column' or 'double-column'
         
         // 角色名称映射
         const characterNames = {
@@ -1418,6 +1516,79 @@ app.get('/analysis', (c) => {
             const token = getAuthToken();
             return token ? { 'Authorization': \`Bearer \${token}\` } : {};
         }
+        
+        // 检查是否有已存在的分析报告（通过 reportId URL参数或检查最近报告）
+        async function checkExistingReport() {
+            // 1. 检查 URL 中是否有 reportId 参数
+            const reportIdFromUrl = urlParams.get('reportId');
+            if (reportIdFromUrl) {
+                console.log('[Init] Loading report from URL param:', reportIdFromUrl);
+                try {
+                    const response = await fetch(\`/api/analyze/result/\${reportIdFromUrl}\`);
+                    const data = await response.json();
+                    if (data.success && data.report && data.report.status === 'completed') {
+                        currentReportId = parseInt(reportIdFromUrl);
+                        currentReport = data.report;
+                        displayResults(data.report);
+                        document.getElementById('favoriteBtn').classList.remove('hidden');
+                        document.getElementById('analysisStatus').innerHTML = \`
+                            <div class="text-sm text-gray-400">分析状态</div>
+                            <div class="text-lg text-green-500 font-semibold">已完成</div>
+                        \`;
+                        document.getElementById('progressBar').style.width = '100%';
+                        document.getElementById('progressPercent').textContent = '100%';
+                        document.getElementById('currentPhase').textContent = '分析完成';
+                        return true;
+                    }
+                } catch (error) {
+                    console.error('[Init] Failed to load report from URL:', error);
+                }
+            }
+            
+            // 2. 检查该股票是否有最近的已完成报告
+            try {
+                const response = await fetch(\`/api/reports/recent?code=\${code}&limit=1\`);
+                const data = await response.json();
+                if (data.success && data.data && data.data.length > 0) {
+                    const recentReport = data.data[0];
+                    if (recentReport.company_code === code && recentReport.status === 'completed') {
+                        console.log('[Init] Found recent completed report:', recentReport.id);
+                        // 加载完整报告
+                        const fullResponse = await fetch(\`/api/analyze/result/\${recentReport.id}\`);
+                        const fullData = await fullResponse.json();
+                        if (fullData.success && fullData.report) {
+                            currentReportId = recentReport.id;
+                            currentReport = fullData.report;
+                            displayResults(fullData.report);
+                            document.getElementById('favoriteBtn').classList.remove('hidden');
+                            document.getElementById('analysisStatus').innerHTML = \`
+                                <div class="text-sm text-gray-400">分析状态</div>
+                                <div class="text-lg text-green-500 font-semibold">
+                                    <i class="fas fa-history mr-1"></i>历史报告
+                                </div>
+                                <div class="text-xs text-gray-500 mt-1">点击"重新分析"可更新</div>
+                            \`;
+                            document.getElementById('progressBar').style.width = '100%';
+                            document.getElementById('progressPercent').textContent = '100%';
+                            document.getElementById('currentPhase').textContent = '加载历史报告';
+                            return true;
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('[Init] Failed to check recent reports:', error);
+            }
+            
+            return false;
+        }
+        
+        // 页面加载时自动检查是否有已存在的报告
+        (async function initPage() {
+            const hasExisting = await checkExistingReport();
+            if (!hasExisting) {
+                console.log('[Init] No existing report found, ready for new analysis');
+            }
+        })();
         
         // 开始分析
         async function startAnalysis() {
@@ -1998,6 +2169,8 @@ app.get('/analysis', (c) => {
         let currentChartType = 'netProfit';
         let currentIncomeChartType = 'incomeNetProfit';
         let currentPeriodFilter = 'all';
+        let currentChartDepth = 12;  // 默认显示12期
+        let currentTrendInterpretations = null;  // 趋势解读数据缓存
         
         // 图表配置映射
         const chartConfigMap = {
@@ -2017,6 +2190,15 @@ app.get('/analysis', (c) => {
                 unit: '亿', 
                 divisor: 100000000,
                 color: '#10b981',
+                formatter: (v) => (v / 100000000).toFixed(2) + '亿'
+            },
+            operatingProfit: { 
+                label: '营业利润', 
+                field: 'operate_profit', 
+                yoyField: null,
+                unit: '亿', 
+                divisor: 100000000,
+                color: '#a855f7',
                 formatter: (v) => (v / 100000000).toFixed(2) + '亿'
             },
             eps: { 
@@ -2190,9 +2372,9 @@ app.get('/analysis', (c) => {
             // 应用期间过滤
             mergedData = filterByPeriod(mergedData, currentPeriodFilter);
             
-            // 限制显示最近12期
-            if (mergedData.length > 12) {
-                mergedData = mergedData.slice(-12);
+            // 根据用户选择的深度限制显示期数（12期 或 20期长期趋势）
+            if (mergedData.length > currentChartDepth) {
+                mergedData = mergedData.slice(-currentChartDepth);
             }
             
             // 准备数据
@@ -2351,6 +2533,7 @@ app.get('/analysis', (c) => {
             btnElement.classList.add('active');
             
             updateMainChart();
+            updateTrendInterpretationPanel(chartType);  // 更新趋势解读面板
         }
         
         // 更新报告期筛选
@@ -2358,6 +2541,395 @@ app.get('/analysis', (c) => {
             currentPeriodFilter = period;
             updateMainChart();
             updateIncomeChart();
+        }
+        
+        // 更新图表数据深度（12期 vs 20期长期趋势）
+        function updateChartDepth(depth) {
+            currentChartDepth = parseInt(depth);
+            updateMainChart();
+            updateIncomeChart();
+        }
+        
+        // ========== 趋势解读面板相关函数 ==========
+        
+        // 更新趋势解读面板
+        function updateTrendInterpretationPanel(chartType) {
+            if (!currentTrendInterpretations) {
+                showInterpretationLoading();
+                return;
+            }
+            
+            const interpretation = currentTrendInterpretations[chartType];
+            if (!interpretation) {
+                showInterpretationEmpty();
+                return;
+            }
+            
+            const config = chartConfigMap[chartType];
+            
+            // 更新标题
+            document.getElementById('interpretationTitle').textContent = config.label + '趋势解读';
+            
+            // 更新数据概览
+            document.getElementById('interpretationLatestValue').textContent = interpretation.latestValue || '--';
+            
+            const yoyEl = document.getElementById('interpretationYoyChange');
+            const yoyValue = interpretation.yoyChange || '--';
+            yoyEl.textContent = yoyValue;
+            // 根据同比方向设置颜色
+            if (interpretation.yoyDirection === 'up') {
+                yoyEl.className = 'text-xl font-bold text-green-400';
+            } else if (interpretation.yoyDirection === 'down') {
+                yoyEl.className = 'text-xl font-bold text-red-400';
+            } else {
+                yoyEl.className = 'text-xl font-bold text-gray-400';
+            }
+            
+            // 更新趋势判断
+            const trendBadge = document.getElementById('interpretationTrendBadge');
+            const trendLabel = interpretation.trendLabel || '持平';
+            trendBadge.textContent = trendLabel;
+            // 根据趋势设置标签样式
+            if (interpretation.trend === 'up') {
+                trendBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold bg-green-500/20 text-green-400';
+            } else if (interpretation.trend === 'down') {
+                trendBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold bg-red-500/20 text-red-400';
+            } else {
+                trendBadge.className = 'px-2 py-0.5 rounded text-xs font-semibold bg-gray-500/20 text-gray-400';
+            }
+            
+            // 趋势描述
+            const trendDesc = [interpretation.trendPeriods, interpretation.peakInfo].filter(Boolean).join('。');
+            document.getElementById('interpretationTrendDesc').textContent = trendDesc || '--';
+            
+            // 深度洞察
+            document.getElementById('interpretationInsight').textContent = interpretation.insight || '暂无深度洞察';
+            
+            // 关注点
+            document.getElementById('interpretationConcerns').textContent = interpretation.concerns || '暂无特别关注点';
+        }
+        
+        // 显示加载状态
+        function showInterpretationLoading() {
+            document.getElementById('interpretationLatestValue').textContent = '--';
+            document.getElementById('interpretationYoyChange').textContent = '--';
+            document.getElementById('interpretationTrendBadge').textContent = '分析中';
+            document.getElementById('interpretationTrendBadge').className = 'px-2 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-400 animate-pulse';
+            document.getElementById('interpretationTrendDesc').textContent = '正在生成趋势解读...';
+            document.getElementById('interpretationInsight').textContent = '正在分析财务数据，请稍候...';
+            document.getElementById('interpretationConcerns').textContent = '正在识别潜在风险和关注点...';
+        }
+        
+        // 显示空状态
+        function showInterpretationEmpty() {
+            document.getElementById('interpretationLatestValue').textContent = '--';
+            document.getElementById('interpretationYoyChange').textContent = '--';
+            document.getElementById('interpretationTrendBadge').textContent = '暂无';
+            document.getElementById('interpretationTrendBadge').className = 'px-2 py-0.5 rounded text-xs font-semibold bg-gray-500/20 text-gray-400';
+            document.getElementById('interpretationTrendDesc').textContent = '暂无趋势数据';
+            document.getElementById('interpretationInsight').textContent = '暂无深度洞察';
+            document.getElementById('interpretationConcerns').textContent = '暂无关注点';
+        }
+        
+        // 初始化趋势解读数据
+        function initTrendInterpretations(interpretations) {
+            currentTrendInterpretations = interpretations;
+            // 更新当前选中指标的解读
+            updateTrendInterpretationPanel(currentChartType);
+        }
+        
+        // 按需加载趋势解读（针对旧缓存报告）
+        async function loadTrendInterpretation(companyCode) {
+            console.log('[TrendInterpretation] 开始按需加载:', companyCode);
+            
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 60000); // 60秒超时
+                
+                const response = await fetch(\`/api/analyze/trend-interpretation/\${companyCode}\`, {
+                    signal: controller.signal
+                });
+                
+                clearTimeout(timeoutId);
+                
+                if (!response.ok) {
+                    throw new Error(\`HTTP \${response.status}\`);
+                }
+                
+                const result = await response.json();
+                
+                if (result.success && result.data) {
+                    console.log('[TrendInterpretation] 加载成功', result.fromCache ? '(来自缓存)' : '(新生成)');
+                    // 标准化 AI 返回的数据格式
+                    const normalizedData = normalizeInterpretationData(result.data);
+                    initTrendInterpretations(normalizedData);
+                } else {
+                    console.warn('[TrendInterpretation] 加载失败:', result.error);
+                    showInterpretationEmpty();
+                }
+            } catch (error) {
+                console.error('[TrendInterpretation] 加载出错:', error);
+                // 显示错误状态但不影响其他功能
+                document.getElementById('interpretationTrendBadge').textContent = '加载失败';
+                document.getElementById('interpretationTrendBadge').className = 'px-2 py-0.5 rounded text-xs font-semibold bg-red-500/20 text-red-400';
+                document.getElementById('interpretationTrendDesc').textContent = '趋势解读加载失败，请刷新重试';
+                document.getElementById('interpretationInsight').textContent = error.name === 'AbortError' ? '请求超时，请稍后重试' : '服务暂时不可用';
+                document.getElementById('interpretationConcerns').textContent = '点击"重新分析"按钮可重新生成完整报告';
+            }
+        }
+        
+        // 标准化 AI 返回的趋势解读数据
+        function normalizeInterpretationData(data) {
+            const normalized = {};
+            const metricKeys = ['netProfit', 'revenue', 'operatingProfit', 'eps', 'grossMargin', 'netMargin', 'roe', 'debtRatio'];
+            
+            // 如果数据是 { rawResult: "..." } 格式，尝试从文本中提取各指标的解读
+            if (data && data.rawResult && typeof data.rawResult === 'string') {
+                const rawText = data.rawResult;
+                console.log('[normalizeInterpretationData] 处理 rawResult 格式，文本长度:', rawText.length);
+                
+                // 指标中英文名称映射（包含多种可能的表述）
+                const labelPatterns = {
+                    netProfit: ['净利润', '归母净利润', '归属于母公司股东的净利润', 'n_income_attr_p'],
+                    revenue: ['营业收入', '营收', '总营收', '总收入', 'total_revenue', 'total_rev'],
+                    operatingProfit: ['营业利润', '经营利润', 'operating_profit'],
+                    eps: ['每股收益', '基本每股收益', 'EPS', 'basic_eps'],
+                    grossMargin: ['毛利率', 'gross_margin', '销售毛利率'],
+                    netMargin: ['净利率', '净利润率', 'net_margin', 'netprofit_margin'],
+                    roe: ['ROE', 'roe', '净资产收益率', '股东权益回报率'],
+                    debtRatio: ['资产负债率', '负债率', 'debt_ratio', 'debt_to_assets']
+                };
+                
+                // 为每个指标提取解读（使用简单字符串匹配）
+                metricKeys.forEach(key => {
+                    const patterns = labelPatterns[key] || [key];
+                    let insight = '';
+                    let matchedContent = '';
+                    
+                    // 尝试用字符串搜索匹配（避免复杂正则在模板字符串中的转义问题）
+                    for (const pattern of patterns) {
+                        // 在文本中找到该指标的位置
+                        const patternIndex = rawText.indexOf(pattern);
+                        if (patternIndex === -1) continue;
+                        
+                        // 从该位置开始提取最多800个字符
+                        let endIndex = patternIndex + 800;
+                        
+                        // 尝试找到下一个段落分隔符（双换行）
+                        const nextDoubleNewline = rawText.indexOf('\\n\\n', patternIndex + pattern.length);
+                        if (nextDoubleNewline !== -1 && nextDoubleNewline < endIndex) {
+                            // 再找下一个，因为我们想要完整的段落
+                            const secondDoubleNewline = rawText.indexOf('\\n\\n', nextDoubleNewline + 2);
+                            if (secondDoubleNewline !== -1 && secondDoubleNewline < patternIndex + 1000) {
+                                endIndex = secondDoubleNewline;
+                            }
+                        }
+                        
+                        const extracted = rawText.substring(patternIndex, Math.min(endIndex, rawText.length));
+                        if (extracted.length > matchedContent.length) {
+                            matchedContent = extracted;
+                        }
+                        
+                        if (matchedContent.length > 100) break;
+                    }
+                    
+                    // 清理并截取内容
+                    if (matchedContent) {
+                        // 移除 markdown 标记
+                        insight = matchedContent
+                            .replace(/[*]{1,2}/g, '')
+                            .replace(/^[0-9]+\\.\\s*/, '')
+                            .replace(/\\n+/g, ' ')
+                            .trim();
+                        // 限制长度但保持句子完整
+                        if (insight.length > 350) {
+                            const cutPoint = insight.substring(0, 350).lastIndexOf('。');
+                            insight = cutPoint > 200 ? insight.substring(0, cutPoint + 1) : insight.substring(0, 350) + '...';
+                        }
+                    }
+                    
+                    if (!insight || insight.length < 30) {
+                        insight = '请参阅完整分析报告了解详情';
+                    }
+                    
+                    // 从 insight 中提取具体数值
+                    let latestValue = '--';
+                    let yoyChange = '--';
+                    let yoyDirection = 'flat';
+                    
+                    // 使用简单正则提取最新数值（如 "3355.77亿元" 或 "44.83%"）
+                    try {
+                        const valueMatch = insight.match(/([0-9]{1,4}(?:\\.[0-9]{1,2})?)\\s*(亿元|亿|%|元)/);
+                        if (valueMatch) {
+                            latestValue = valueMatch[1] + valueMatch[2];
+                        }
+                        
+                        // 提取同比变化（如 "同比增长7.06%" 或 "-3.99%"）
+                        const yoyMatch = insight.match(/同比[增长下降变化为]*\\s*([-+]?[0-9]{1,3}(?:\\.[0-9]{1,2})?)\\s*%?/);
+                        if (yoyMatch) {
+                            const yoyVal = parseFloat(yoyMatch[1]);
+                            yoyChange = (yoyVal >= 0 ? '+' : '') + yoyVal.toFixed(2) + '%';
+                            yoyDirection = yoyVal > 0.5 ? 'up' : (yoyVal < -0.5 ? 'down' : 'flat');
+                        }
+                    } catch (e) {
+                        console.warn('[normalizeInterpretationData] 正则匹配失败:', e);
+                    }
+                    
+                    // 判断趋势
+                    let trend = 'flat';
+                    let trendLabel = '波动';
+                    if (insight.includes('持续增长') || insight.includes('稳步增长') || insight.includes('大幅增长') || insight.includes('显著回升')) {
+                        trend = 'up';
+                        trendLabel = '上升';
+                    } else if (insight.includes('增长') || insight.includes('回升') || insight.includes('改善') || insight.includes('提升')) {
+                        trend = 'up';
+                        trendLabel = '上升';
+                    } else if (insight.includes('下降') || insight.includes('下滑') || insight.includes('恶化') || insight.includes('收窄') || insight.includes('下行')) {
+                        trend = 'down';
+                        trendLabel = '下降';
+                    } else if (insight.includes('放缓') || insight.includes('承压') || insight.includes('转负')) {
+                        trend = 'down';
+                        trendLabel = '放缓';
+                    } else if (insight.includes('稳定') || insight.includes('持平') || insight.includes('平稳')) {
+                        trend = 'flat';
+                        trendLabel = '持平';
+                    }
+                    
+                    // 提取关注点
+                    let concerns = '详见完整分析报告';
+                    try {
+                        const concernsMatch = insight.match(/(风险|注意|关注|挑战|压力|隐忧|警惕)[^。]*。/g);
+                        if (concernsMatch && concernsMatch.length > 0) {
+                            concerns = concernsMatch.slice(0, 2).join(' ');
+                        }
+                    } catch (e) {
+                        console.warn('[normalizeInterpretationData] 关注点匹配失败:', e);
+                    }
+                    
+                    normalized[key] = {
+                        latestValue: latestValue,
+                        latestPeriod: '--',
+                        yoyChange: yoyChange,
+                        yoyDirection: yoyDirection,
+                        trend: trend,
+                        trendLabel: trendLabel,
+                        trendPeriods: '',
+                        peakInfo: '',
+                        insight: insight,
+                        concerns: concerns
+                    };
+                });
+                
+                console.log('[normalizeInterpretationData] 处理完成，指标数:', Object.keys(normalized).length);
+                return normalized;
+            }
+            
+            metricKeys.forEach(key => {
+                const raw = data[key];
+                if (!raw) {
+                    normalized[key] = null;
+                    return;
+                }
+                
+                // 如果 raw 是字符串（AI 直接返回了描述文字），转换为对象格式
+                if (typeof raw === 'string') {
+                    const text = raw;
+                    // 从文字中提取趋势方向
+                    let trend = 'flat';
+                    let trendLabel = '波动';
+                    const textLower = text.toLowerCase();
+                    if (textLower.includes('增长') || textLower.includes('上升') || textLower.includes('提升') || textLower.includes('增加')) {
+                        trend = 'up';
+                        trendLabel = '上升';
+                    } else if (textLower.includes('下降') || textLower.includes('下滑') || textLower.includes('减少') || textLower.includes('放缓')) {
+                        // 如果同时有增长和放缓，以放缓为主（如"增长放缓"）
+                        if (textLower.includes('放缓') || textLower.includes('下滑') || textLower.includes('下降')) {
+                            trend = 'down';
+                            trendLabel = '放缓';
+                        }
+                    }
+                    
+                    normalized[key] = {
+                        latestValue: '--',
+                        latestPeriod: '--',
+                        yoyChange: '--',
+                        yoyDirection: 'flat',
+                        trend: trend,
+                        trendLabel: trendLabel,
+                        trendPeriods: '',
+                        peakInfo: '',
+                        insight: text,
+                        concerns: '暂无特别关注点'
+                    };
+                    return;
+                }
+                
+                // 处理 latestValue - 可能是数字或字符串
+                let latestValue = raw.latestValue || raw.latest_value;
+                if (typeof latestValue === 'number') {
+                    // 数字转换为亿或%
+                    if (key === 'grossMargin' || key === 'netMargin' || key === 'roe' || key === 'debtRatio') {
+                        latestValue = latestValue.toFixed(2) + '%';
+                    } else if (key === 'eps') {
+                        latestValue = latestValue.toFixed(2) + '元';
+                    } else {
+                        latestValue = (latestValue / 100000000).toFixed(2) + '亿';
+                    }
+                }
+                
+                // 处理 yoyChange
+                let yoyChange = raw.yoyChange || raw.yoy_change;
+                let yoyDirection = raw.yoyDirection || raw.yoy_direction;
+                if (raw.yoy_growth !== undefined && !yoyChange) {
+                    const growth = typeof raw.yoy_growth === 'number' ? raw.yoy_growth : 0;
+                    yoyChange = (growth >= 0 ? '+' : '') + growth.toFixed(2) + '%';
+                    yoyDirection = growth > 0.5 ? 'up' : (growth < -0.5 ? 'down' : 'flat');
+                }
+                
+                // 处理 trend
+                let trend = raw.trend;
+                let trendLabel = raw.trendLabel || raw.trend_label;
+                if (typeof trend === 'string' && trend.length > 10) {
+                    // AI 返回了文字描述作为 trend
+                    const trendText = trend.toLowerCase();
+                    if (trendText.includes('增长') || trendText.includes('上升') || trendText.includes('growing')) {
+                        trend = 'up';
+                        trendLabel = '上升';
+                    } else if (trendText.includes('下降') || trendText.includes('下滑') || trendText.includes('declining')) {
+                        trend = 'down';
+                        trendLabel = '下降';
+                    } else {
+                        trend = 'flat';
+                        trendLabel = '波动';
+                    }
+                    // 将原 trend 文字作为 insight
+                    if (!raw.insight) {
+                        raw.insight = raw.trend;
+                    }
+                }
+                
+                // 如果没有 trendLabel，从 trend 推断
+                if (!trendLabel) {
+                    if (trend === 'up') trendLabel = '上升';
+                    else if (trend === 'down') trendLabel = '下降';
+                    else trendLabel = '持平';
+                }
+                
+                normalized[key] = {
+                    latestValue: latestValue || '--',
+                    latestPeriod: raw.latestPeriod || raw.latest_period || raw.latest_date || '--',
+                    yoyChange: yoyChange || '--',
+                    yoyDirection: yoyDirection || 'flat',
+                    trend: trend || 'flat',
+                    trendLabel: trendLabel || '持平',
+                    trendPeriods: raw.trendPeriods || raw.trend_periods || '',
+                    peakInfo: raw.peakInfo || raw.peak_info || '',
+                    insight: raw.insight || raw.trend || '暂无深度洞察',
+                    concerns: raw.concerns || '暂无特别关注点'
+                };
+            });
+            
+            return normalized;
         }
         
         // 初始化利润表图表
@@ -2777,6 +3349,21 @@ app.get('/analysis', (c) => {
             const balanceSheet = parseRawResult(report.balanceSheetResult || {});
             const cashFlow = parseRawResult(report.cashFlowResult || {});
             const earningsQuality = parseRawResult(report.earningsQualityResult || {});
+            
+            // ========== 初始化趋势解读 ==========
+            if (report.trendInterpretations) {
+                console.log('[TrendInterpretation] 初始化趋势解读数据', report.trendInterpretations);
+                // 标准化 AI 返回的数据格式（处理 rawResult 格式或其他格式）
+                const normalizedInterpretations = normalizeInterpretationData(report.trendInterpretations);
+                initTrendInterpretations(normalizedInterpretations);
+            } else {
+                console.log('[TrendInterpretation] 无趋势解读数据，尝试按需加载');
+                showInterpretationLoading();
+                // 按需加载趋势解读（针对旧缓存报告）
+                if (report.companyCode) {
+                    loadTrendInterpretation(report.companyCode);
+                }
+            }
             
             // ========== 加载图表数据 ==========
             const companyCode = report.companyCode;
@@ -4069,6 +4656,22 @@ app.get('/analysis', (c) => {
             const formatRadio = document.querySelector('input[name="outputFormat"]:checked');
             selectedOutputFormat = formatRadio ? formatRadio.value : 'grid';
             
+            // 获取图片质量模式设置（单选按钮）
+            const qualityModeRadio = document.querySelector('input[name="qualityMode"]:checked');
+            const qualityMode = qualityModeRadio ? qualityModeRadio.value : 'standard';
+            
+            // 根据选择设置对应的模式标志
+            window.useNanoBananaMode = (qualityMode === 'nanoBanana');
+            window.usePromptBuilderMode = (qualityMode === 'promptBuilder');
+            
+            console.log('[Comic Config] Starting with:', { 
+                format: selectedOutputFormat, 
+                qualityMode: qualityMode,
+                nanoBanana: window.useNanoBananaMode,
+                promptBuilder: window.usePromptBuilderMode,
+                character: selectedCharacterId
+            });
+            
             hideComicConfigModal();
             await generateComic();
         }
@@ -4098,10 +4701,34 @@ app.get('/analysis', (c) => {
                 const checkData = await checkResponse.json();
                 
                 // 检查是否需要重新生成（IP角色变化或图片过期）
-                if (checkData.needRegenerate) {
-                    const reason = checkData.reason === 'character_changed' ? 'IP角色已变更' : '图片已过期';
-                    console.log(\`[Comic] Need regenerate: \${reason}\`);
-                    modal.querySelector('p:last-child').textContent = \`\${reason}，正在重新生成漫画...\`;
+                if (checkData.needRegenerate && checkData.reason === 'character_changed') {
+                    // 角色变更时，给用户选择：查看已有漫画还是重新生成
+                    const currentChar = characterNames[checkData.currentCharacter?.characterId] || checkData.currentCharacter?.characterId || '未知';
+                    const requestedChar = characterNames[checkData.requestedCharacter?.characterId] || checkData.requestedCharacter?.characterId || '未知';
+                    
+                    console.log(\`[Comic] Character changed: \${currentChar} -> \${requestedChar}\`);
+                    document.getElementById('comicModal').classList.remove('active');
+                    
+                    const viewExisting = confirm('已有"' + currentChar + '"角色的漫画，您选择了"' + requestedChar + '"。\\n\\n点击"确定"查看已有漫画\\n点击"取消"重新生成新角色漫画（约2-3分钟）');
+                    
+                    if (viewExisting) {
+                        // 用户选择查看已有漫画，用已有角色重新获取
+                        const existingUrl = \`/api/reports/\${currentReportId}/comic?characterSetId=\${encodeURIComponent(checkData.currentCharacter?.setId || '')}&mainCharacterId=\${encodeURIComponent(checkData.currentCharacter?.characterId || '')}\`;
+                        const existingResponse = await fetch(existingUrl);
+                        const existingData = await existingResponse.json();
+                        if (existingData.success && existingData.comic) {
+                            currentComicData = existingData.comic;
+                            displayComic(existingData.comic);
+                            return;
+                        }
+                    }
+                    // 用户选择重新生成，继续执行下面的生成逻辑
+                    document.getElementById('comicModal').classList.add('active');
+                    modal.querySelector('p:last-child').textContent = \`正在用"\${requestedChar}"重新生成漫画，预计需要 2-3 分钟...\`;
+                } else if (checkData.needRegenerate) {
+                    // 图片过期，自动重新生成
+                    console.log('[Comic] Images expired, regenerating...');
+                    modal.querySelector('p:last-child').textContent = '图片已过期，正在重新生成漫画...';
                     // 继续执行下面的生成逻辑，设置强制重新生成
                 } else if (checkData.success && checkData.comic && checkData.comic.panels?.length > 0) {
                     // 缓存命中且有效！秒级响应
@@ -4130,7 +4757,9 @@ app.get('/analysis', (c) => {
                         characterSetId: selectedCharacterSet,
                         mainCharacterId: selectedCharacterId,
                         outputFormat: selectedOutputFormat,
-                        forceRegenerate: needForceRegenerate // IP变化或图片过期时强制重新生成
+                        forceRegenerate: needForceRegenerate, // IP变化或图片过期时强制重新生成
+                        useNanoBanana: window.useNanoBananaMode || false, // 高质量Nano Banana模式
+                        usePromptBuilder: window.usePromptBuilderMode || false // Comic Prompt Builder模式
                     })
                 });
                 
@@ -4285,9 +4914,40 @@ app.get('/analysis', (c) => {
                 </div>
             \`;
             
+            // 解析错误图片URL的辅助函数
+            function parseErrorImage(url) {
+                if (!url || !url.startsWith('placeholder://error/')) return null;
+                const parts = url.replace('placeholder://error/', '').split('/');
+                if (parts.length < 3) return null;
+                try {
+                    return {
+                        panelIndex: parseInt(parts[0], 10),
+                        errorType: parts[1],
+                        errorMessage: decodeURIComponent(atob(parts[2])),
+                    };
+                } catch (e) {
+                    return null;
+                }
+            }
+            
+            // 获取友好的错误提示
+            function getFriendlyErrorMessage(errorType) {
+                const messages = {
+                    'api_error': '图片生成服务暂时不可用，请点击“重新生成”按钮重试',
+                    'safety_filter': '图片内容需要优化，请点击“重新生成”按钮重试',
+                    'no_image': '图片生成未成功，请点击“重新生成”按钮重试',
+                    'timeout': '图片生成超时，请点击“重新生成”按钮重试',
+                    'unknown': '图片生成遇到问题，请点击“重新生成”按钮重试',
+                };
+                return messages[errorType] || messages['unknown'];
+            }
+            
             // 生成面板HTML - 长图样式
             const panelsHtml = panels.map((panel, index) => {
-                const hasImage = panel.imageUrl && !panel.imageUrl.includes('placeholder');
+                // 检查图片状态：正常图片 / 错误图片 / 占位图
+                const errorInfo = parseErrorImage(panel.imageUrl);
+                const isErrorImage = !!errorInfo;
+                const hasImage = panel.imageUrl && !panel.imageUrl.includes('placeholder') && !isErrorImage;
                 const moodColors = {
                     '积极': { bg: 'from-green-900/30 to-green-800/20', border: 'border-green-500/50', badge: 'bg-green-500' },
                     '谨慎': { bg: 'from-orange-900/30 to-orange-800/20', border: 'border-orange-500/50', badge: 'bg-orange-500' },
@@ -4316,6 +4976,14 @@ app.get('/analysis', (c) => {
                                     class="w-full max-h-[400px] object-contain rounded-xl border-2 border-gray-600 hover:border-yellow-500 transition-colors cursor-pointer shadow-lg"
                                     onclick="window.open('\${panel.imageUrl}', '_blank')"
                                     loading="lazy">\` : 
+                                isErrorImage ?
+                                \`<div class="w-full h-64 bg-gradient-to-br from-red-900/30 to-gray-900 rounded-xl flex items-center justify-center border-2 border-red-500/50">
+                                    <div class="text-center p-4">
+                                        <i class="fas fa-exclamation-triangle text-4xl text-red-400 mb-3"></i>
+                                        <p class="text-sm text-red-300 mb-2">第\${index + 1}格图片生成失败</p>
+                                        <p class="text-xs text-gray-400">\${getFriendlyErrorMessage(errorInfo.errorType)}</p>
+                                    </div>
+                                </div>\` :
                                 \`<div class="w-full h-64 bg-gradient-to-br from-gray-800 to-gray-900 rounded-xl flex items-center justify-center border-2 border-gray-600">
                                     <div class="text-center p-4">
                                         <i class="fas fa-image text-4xl text-gray-600 mb-2"></i>
@@ -4345,30 +5013,40 @@ app.get('/analysis', (c) => {
                     </div>
                     \`;
                 } else {
-                    // 双列布局：紧凑卡片
+                    // 双列布局：完整显示图片
                     return \`
                     <div class="comic-grid-panel relative bg-gradient-to-br \${mood.bg} rounded-xl \${mood.border} border overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02]">
-                        <!-- 图片区域 -->
-                        <div class="relative">
+                        <!-- 面板编号角标 -->
+                        <div class="absolute top-3 left-3 z-10 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-500 to-yellow-700 flex items-center justify-center text-black font-bold text-sm shadow-lg">\${index + 1}</div>
+                        \${panel.mood ? \`<span class="absolute top-3 right-3 z-10 px-2 py-1 \${mood.badge} text-white text-xs rounded-full shadow">\${panel.mood}</span>\` : ''}
+                        
+                        <!-- 图片区域 - 完整显示不裁剪 -->
+                        <div class="relative bg-gradient-to-br from-gray-800/50 to-gray-900/50">
                             \${hasImage ? 
                                 \`<img src="\${panel.imageUrl}" alt="漫画面板 \${index + 1}" 
-                                    class="w-full aspect-square object-cover cursor-pointer"
+                                    class="w-full h-auto object-contain cursor-pointer"
+                                    style="min-height: 300px; max-height: 600px;"
                                     onclick="window.open('\${panel.imageUrl}', '_blank')"
                                     loading="lazy">\` : 
-                                \`<div class="w-full aspect-square bg-gradient-to-br from-gray-800 to-gray-900 flex items-center justify-center">
+                                isErrorImage ?
+                                \`<div class="w-full bg-gradient-to-br from-red-900/30 to-gray-900 flex items-center justify-center" style="min-height: 300px;">
+                                    <div class="text-center p-4">
+                                        <i class="fas fa-exclamation-triangle text-3xl text-red-400 mb-2"></i>
+                                        <p class="text-xs text-red-300 mb-1">生成失败</p>
+                                        <p class="text-xs text-gray-500">请重新生成</p>
+                                    </div>
+                                </div>\` :
+                                \`<div class="w-full bg-gradient-to-br from-gray-800 to-gray-900 flex items-center justify-center" style="min-height: 300px;">
                                     <div class="text-center p-4">
                                         <i class="fas fa-image text-3xl text-gray-600 mb-2"></i>
                                         <p class="text-xs text-gray-500">图片加载中</p>
                                     </div>
                                 </div>\`
                             }
-                            <!-- 面板编号角标 -->
-                            <div class="absolute top-3 left-3 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-500 to-yellow-700 flex items-center justify-center text-black font-bold text-sm shadow-lg">\${index + 1}</div>
-                            \${panel.mood ? \`<span class="absolute top-3 right-3 px-2 py-1 \${mood.badge} text-white text-xs rounded-full shadow">\${panel.mood}</span>\` : ''}
                         </div>
                         
                         <!-- 文字内容区域 -->
-                        <div class="p-4">
+                        <div class="p-4 bg-gradient-to-b from-transparent to-gray-900/80">
                             <div class="text-sm font-bold text-white mb-2">\${panel.caption || ''}</div>
                             \${panel.dialogue ? \`
                                 <div class="text-xs gold-text italic border-l-2 border-yellow-500 pl-2">"\${panel.dialogue}"</div>

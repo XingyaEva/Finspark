@@ -331,6 +331,48 @@ export interface ValuationResult extends AgentResult {
   catalysts: string[];
 }
 
+// ============ 趋势解读类型 ============
+// 单个指标的趋势解读
+export interface MetricInterpretation {
+  // 基础数据
+  latestValue: string;           // 最新值（如："646.27亿"）
+  latestPeriod: string;          // 最新期间（如："2025三季报"）
+  yoyChange: string;             // 同比变化（如："+6.25%"）
+  yoyDirection: 'up' | 'down' | 'flat';  // 同比方向
+  
+  // 趋势判断
+  trend: 'up' | 'down' | 'flat'; // 趋势方向
+  trendLabel: string;            // 趋势标签（如："上升"、"下降"、"持平"）
+  trendPeriods: string;          // 趋势描述（如："近12期整体呈上升趋势"）
+  peakInfo: string;              // 峰值信息（如："峰值出现在2024年报"）
+  
+  // AI 深度解读
+  insight: string;               // 深度洞察（150-200字）
+  concerns: string;              // 关注点（100-150字）
+}
+
+// 7个核心指标的趋势解读集合
+export interface TrendInterpretations {
+  netProfit: MetricInterpretation;      // 归母净利润
+  revenue: MetricInterpretation;        // 营业收入
+  eps: MetricInterpretation;            // 每股收益
+  grossMargin: MetricInterpretation;    // 毛利率
+  netMargin: MetricInterpretation;      // 净利率
+  roe: MetricInterpretation;            // ROE
+  debtRatio: MetricInterpretation;      // 资产负债率
+}
+
+// 趋势解读缓存数据
+export interface TrendInterpretationCache {
+  companyCode: string;           // 股票代码
+  companyName: string;           // 公司名称
+  industry: string;              // 行业
+  latestPeriod: string;          // 最新财报期间（用于判断缓存是否过期）
+  interpretations: TrendInterpretations;
+  generatedAt: string;           // 生成时间
+  expiresAt: string;             // 过期时间（下一季度财报公示日）
+}
+
 // 最终投资结论
 export interface FinalConclusionResult extends AgentResult {
   companyQuality: {
@@ -376,6 +418,7 @@ export interface AnalysisReport {
   businessModelResult?: BusinessModelResult;
   forecastResult?: ForecastResult;
   valuationResult?: ValuationResult;
+  trendInterpretations?: TrendInterpretations;  // 趋势解读
   finalConclusion?: FinalConclusionResult;
   comicData?: ComicData;
   createdAt: Date;

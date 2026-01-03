@@ -1,31 +1,26 @@
 // AI 漫画生成服务 - 使用 VectorEngine API (Gemini)
-// 将财报分析结果转化为拟人化商业插画风格漫画
-// 支持IP角色系统（默认使用哪吒电影角色）
-// 支持长图文格式输出
+// 将财报分析结果转化为信息图表风格漫画
+// 支持IP角色系统，每格漫画展示一个大标题+四小格内容
+// 深度整合多Agent分析数据
 
 import { COMIC_PROMPTS } from '../agents/prompts';
 import type { AnalysisReport, ComicData, ComicPanel, IPCharacter, ComicGenerationOptions, ScrollComicData } from '../types';
 import { characterService, NEZHA_CHARACTERS, DEFAULT_CHARACTER_ID } from './characters';
 
 // 图片生成模型
-// 可选模型：
-// - 'gemini-3-pro-image-preview': 高质量，VectorEngine API 支持
-// - 'flux-schnell': 快速但 VectorEngine 不支持 (503错误)
-// - 'dall-e-3': 需要单独的 OpenAI API Key
-const IMAGE_MODEL = 'gemini-3-pro-image-preview';  // 恢复使用 Gemini 模型
-const SCRIPT_MODEL = 'gemini-2.5-flash';
+const IMAGE_MODEL = 'gemini-3-pro-image-preview';
+// 漫画脚本生成模型 - 升级到 gemini-3-pro-preview 以获得更高质量的脚本
+const SCRIPT_MODEL = 'gemini-3-pro-preview';
 
 export interface ComicGenerationConfig {
   apiKey: string;
   style?: 'business' | 'modern' | 'classic' | 'nezha' | 'custom';
   minPanels?: number;
   maxPanels?: number;
-  // IP角色配置
-  characterSetId?: string;        // 角色集ID（默认：nezha-movie）
-  mainCharacterId?: string;       // 主角ID（默认：nezha）
-  customCharacter?: IPCharacter;  // 自定义角色
-  // 输出格式
-  outputFormat?: 'grid' | 'vertical-scroll';  // 网格/长图滚动
+  characterSetId?: string;
+  mainCharacterId?: string;
+  customCharacter?: IPCharacter;
+  outputFormat?: 'grid' | 'vertical-scroll';
 }
 
 export interface ComicScript {
@@ -38,6 +33,15 @@ export interface ComicScript {
   };
   panels: Array<{
     panelNumber: number;
+    sectionTitle: string;      // 大标题
+    agentSource: string;       // 来源Agent
+    subPanels: Array<{         // 四小格内容
+      number: number;
+      title: string;
+      content: string;
+      icon: string;
+      highlight?: string;
+    }>;
     scene: string;
     action: string;
     dialogue?: string;
@@ -55,91 +59,177 @@ export interface ComicGenerationResult {
   comic?: ComicData | ScrollComicData;
   script?: ComicScript;
   error?: string;
-  // 新增：长图文HTML
   scrollHtml?: string;
 }
 
-// 固定8格漫画面板 - 展示各Agent分析结果
-// 8格分别对应不同的分析Agent：
-// 1. 公司介绍 - 基本信息
-// 2. PROFITABILITY - 盈利能力分析
-// 3. BALANCE_SHEET - 资产负债分析
-// 4. CASH_FLOW - 现金流分析
-// 5. EARNINGS_QUALITY - 盈利质量评估
-// 6. RISK - 风险评估
-// 7. BUSINESS_INSIGHT - 业务洞察
-// 8. FINAL_CONCLUSION - 投资结论
+// 固定8格漫画
 function determinePanelCount(_report: Partial<AnalysisReport>): { min: number; max: number; recommended: number } {
-  // 固定8格，展示完整的Agent分析结果
-  return {
-    min: 8,
-    max: 8,
-    recommended: 8
-  };
+  return { min: 8, max: 8, recommended: 8 };
+}
+
+// 图片生成失败的详细信息
+export interface ImageGenerationFailure {
+  panelIndex: number;
+  attempts: number;
+  lastError: string;
+  errorType: 'api_error' | 'safety_filter' | 'no_image' | 'timeout' | 'unknown';
+  timestamp: number;
+}
+
+// 重试配置
+const RETRY_CONFIG = {
+  maxRetries: 3,
+  retryDelayMs: 2000,
+  timeoutMs: 60000,
+};
+
+// 面板特定模板配置 - 为每种面板类型定义视觉元素和安全约束
+interface PanelTemplate {
+  visualElements: string[];
+  layoutHints: string;
+  iconStyle: string;
+  emphasisStyle: string;
+  backgroundTheme: string;
+  characterPose: string;
+  colorScheme: string;
+  safetyConstraints?: string;
+  avoidElements?: string[];
+}
+
+const PANEL_TEMPLATES: Record<number, PanelTemplate> = {
+  0: { // 公司介绍
+    visualElements: ['company_building_icon', 'industry_symbols', 'corporate_skyline'],
+    layoutHints: 'Hero-style layout with company name prominent at top',
+    iconStyle: 'corporate_modern_clean',
+    emphasisStyle: 'brand_gold_highlight',
+    backgroundTheme: 'corporate_blue_gradient_professional',
+    characterPose: 'welcoming_presenting_gesture',
+    colorScheme: 'navy blue and gold accent',
+  },
+  1: { // 盈利能力
+    visualElements: ['bar_chart_growth', 'percentage_badges', 'upward_trend_arrows'],
+    layoutHints: 'Data-focused with clear metric cards, growth emphasis',
+    iconStyle: 'financial_charts_modern',
+    emphasisStyle: 'green_positive_numbers',
+    backgroundTheme: 'growth_green_gradient',
+    characterPose: 'pointing_at_positive_chart',
+    colorScheme: 'green gradient for growth metrics',
+  },
+  2: { // 资产负债
+    visualElements: ['balance_scale_icon', 'pie_chart_structure', 'comparison_bars'],
+    layoutHints: 'Balance comparison layout, asset vs liability visual',
+    iconStyle: 'balance_structure_icons',
+    emphasisStyle: 'blue_stability_highlight',
+    backgroundTheme: 'structured_blue_orange',
+    characterPose: 'analytical_balancing_gesture',
+    colorScheme: 'blue and orange contrast',
+  },
+  3: { // 现金流
+    visualElements: ['flow_arrows', 'waterfall_elements', 'cash_stream_icons'],
+    layoutHints: 'Flow diagram style, directional cash movement',
+    iconStyle: 'flow_direction_icons',
+    emphasisStyle: 'teal_flow_highlight',
+    backgroundTheme: 'flowing_teal_cyan',
+    characterPose: 'explaining_flow_direction',
+    colorScheme: 'teal and cyan flow colors',
+  },
+  4: { // 盈利质量
+    visualElements: ['quality_badge', 'rating_stars', 'verification_checkmarks'],
+    layoutHints: 'Quality assessment dashboard, rating emphasis',
+    iconStyle: 'quality_rating_icons',
+    emphasisStyle: 'purple_gold_quality',
+    backgroundTheme: 'premium_purple_gold',
+    characterPose: 'quality_inspector_pose',
+    colorScheme: 'purple and gold quality theme',
+  },
+  5: { // 风险评估 - 特殊处理，添加安全约束
+    visualElements: ['shield_protection_icon', 'gauge_meter', 'checklist_items', 'stability_chart'],
+    layoutHints: 'PROFESSIONAL risk dashboard style - NOT warning/danger imagery. Think corporate board presentation.',
+    iconStyle: 'professional_assessment_icons',
+    emphasisStyle: 'neutral_blue_grey_highlight',
+    backgroundTheme: 'professional_calm_grey_blue',
+    characterPose: 'thoughtful_analytical_pose',
+    colorScheme: 'professional navy blue and soft grey tones',
+    safetyConstraints: `IMPORTANT SAFETY GUIDELINES FOR THIS PANEL:
+- This is a PROFESSIONAL FINANCIAL RISK ASSESSMENT, not a warning or danger scene
+- Use calm, business-appropriate imagery only
+- Think "corporate boardroom presentation" not "emergency alert"
+- Visualize risk as analytical data, not threatening imagery`,
+    avoidElements: [
+      'warning_signs', 'danger_symbols', 'red_alerts', 'skull_icons', 
+      'fire_imagery', 'explosion', 'alarm_bells', 'emergency_lights',
+      'threatening_imagery', 'dark_ominous_backgrounds', 'storm_clouds'
+    ],
+  },
+  6: { // 竞争护城河
+    visualElements: ['fortress_castle_icon', 'shield_emblem', 'moat_water', 'strength_indicators'],
+    layoutHints: 'Fortress/castle metaphor, strength and protection theme',
+    iconStyle: 'strength_fortress_icons',
+    emphasisStyle: 'golden_strength_highlight',
+    backgroundTheme: 'golden_fortress_theme',
+    characterPose: 'confident_defending_pose',
+    colorScheme: 'golden yellow fortress theme',
+  },
+  7: { // 投资结论
+    visualElements: ['summary_badge', 'score_display', 'recommendation_icon', 'conclusion_checkmark'],
+    layoutHints: 'Summary conclusion style, clear recommendation emphasis',
+    iconStyle: 'conclusion_summary_icons',
+    emphasisStyle: 'gradient_conclusion_highlight',
+    backgroundTheme: 'conclusion_gradient_professional',
+    characterPose: 'confident_recommendation_pose',
+    colorScheme: 'gradient from analysis to conclusion',
+  },
+};
+
+// 获取面板模板的辅助函数
+function getPanelTemplate(panelIndex: number): PanelTemplate {
+  return PANEL_TEMPLATES[panelIndex] || PANEL_TEMPLATES[1]; // 默认使用盈利能力模板
 }
 
 export class ComicService {
   private apiKey: string;
   private baseUrl = 'https://api.vectorengine.ai/v1';
   private currentCharacter: IPCharacter | null = null;
+  // 记录图片生成失败的详细信息
+  private generationFailures: Map<number, ImageGenerationFailure> = new Map();
   
   constructor(apiKey: string) {
     this.apiKey = apiKey;
   }
 
-  /**
-   * 获取推荐的面板数量
-   */
   getRecommendedPanelCount(report: Partial<AnalysisReport>): number {
     return determinePanelCount(report).recommended;
   }
 
-  /**
-   * 获取当前使用的IP角色
-   */
   private getIPCharacter(config: Partial<ComicGenerationConfig>): IPCharacter {
-    // 1. 优先使用自定义角色
-    if (config.customCharacter) {
-      return config.customCharacter;
-    }
-    
-    // 2. 使用指定的角色集和角色ID
+    if (config.customCharacter) return config.customCharacter;
     if (config.characterSetId && config.mainCharacterId) {
       const character = characterService.getCharacter(config.characterSetId, config.mainCharacterId);
       if (character) return character;
     }
-    
-    // 3. 默认使用哪吒角色
     return characterService.getDefaultCharacter();
   }
   
   /**
-   * 生成财报漫画 - 完整流程（支持IP角色和长图文）
+   * 生成财报漫画 - 完整流程
    */
   async generateComic(
     report: Partial<AnalysisReport>,
     config: Partial<ComicGenerationConfig> = {}
   ): Promise<ComicGenerationResult> {
     try {
-      // 0. 获取IP角色
       this.currentCharacter = this.getIPCharacter(config);
       console.log(`[Comic] Using character: ${this.currentCharacter.name} (${this.currentCharacter.id})`);
       
-      // 1. 智能确定面板数量（根据分析内容动态调整）
       const panelRange = determinePanelCount(report);
-      // 使用推荐数量，除非用户明确指定
       const targetPanels = config.minPanels || config.maxPanels 
-        ? Math.max(
-            config.minPanels || panelRange.min,
-            Math.min(config.maxPanels || panelRange.max, 8)
-          )
+        ? Math.max(config.minPanels || panelRange.min, Math.min(config.maxPanels || panelRange.max, 8))
         : panelRange.recommended;
       
       console.log(`[Comic] Generating ${targetPanels} panels for ${report.companyName}`);
-      console.log(`[Comic] Panel range: min=${panelRange.min}, max=${panelRange.max}, recommended=${panelRange.recommended}`);
       
-      // 2. 生成漫画脚本（使用深度分析数据 + IP角色）
-      const script = await this.generateComicScriptWithCharacter(report, targetPanels, this.currentCharacter);
+      // 生成漫画脚本（深度整合Agent数据）
+      const script = await this.generateEnhancedComicScript(report, targetPanels, this.currentCharacter);
       if (!script) {
         return { success: false, error: '生成漫画脚本失败' };
       }
@@ -147,9 +237,9 @@ export class ComicService {
       console.log(`[Comic] Script generated with ${script.panels.length} panels`);
       console.log(`[Comic] Main character: ${script.mainCharacter?.name || 'Unknown'}`);
       
-      // 3. 并行生成图片（分批执行，避免API限制）
+      // 并行生成图片（分批执行）
       const panels: ComicPanel[] = [];
-      const batchSize = 4; // 每批4个，8张图分2批
+      const batchSize = 4;
       
       for (let batchStart = 0; batchStart < script.panels.length; batchStart += batchSize) {
         const batchEnd = Math.min(batchStart + batchSize, script.panels.length);
@@ -159,15 +249,12 @@ export class ComicService {
         
         console.log(`[Comic] Processing batch ${batchNumber}/${totalBatches}, panels ${batchStart + 1}-${batchEnd}...`);
         
-        // 创建当前批次的Promise
         const batchPromises = batchPanels.map(async (panelScript, batchIndex) => {
           const globalIndex = batchStart + batchIndex;
           console.log(`[Comic] Generating image for panel ${globalIndex + 1}/${script.panels.length}...`);
           
-          // 使用IP角色构建图片提示词
-          const fullPrompt = this.buildIPCharacterPrompt(panelScript, this.currentCharacter!);
-          
-          // 使用 gemini-3-pro-image-preview 生成图片
+          // 使用增强的图片提示词（传入panelIndex以使用面板特定模板）
+          const fullPrompt = this.buildEnhancedImagePrompt(panelScript, this.currentCharacter!, globalIndex);
           const imageUrl = await this.generateImageWithGemini(fullPrompt, globalIndex);
           
           return {
@@ -178,25 +265,24 @@ export class ComicService {
             visualMetaphor: panelScript.visualMetaphor,
             mood: panelScript.mood,
             order: globalIndex + 1,
-          } as ComicPanel;
+            // 扩展字段
+            sectionTitle: panelScript.sectionTitle,
+            subPanels: panelScript.subPanels,
+          } as ComicPanel & { sectionTitle: string; subPanels: unknown[] };
         });
         
-        // 等待当前批次完成
         const batchResults = await Promise.all(batchPromises);
         panels.push(...batchResults);
         console.log(`[Comic] Batch ${batchNumber} completed, ${batchResults.length} panels generated`);
         
-        // 批次间延迟，避免API限制
         if (batchEnd < script.panels.length) {
           console.log(`[Comic] Waiting 1s before next batch...`);
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
       }
       
-      // 按order排序
       panels.sort((a, b) => (a.order || 0) - (b.order || 0));
       
-      // 4. 构建漫画数据
       const comicData: ComicData = {
         title: script.title,
         panels,
@@ -206,18 +292,12 @@ export class ComicService {
         financialHighlights: script.financialHighlights,
       };
       
-      // 5. 如果需要长图文格式，生成HTML
       let scrollHtml: string | undefined;
       if (config.outputFormat === 'vertical-scroll') {
         scrollHtml = this.generateScrollComicHtml(comicData, report.companyName || '财报分析');
       }
       
-      return {
-        success: true,
-        comic: comicData,
-        script,
-        scrollHtml,
-      };
+      return { success: true, comic: comicData, script, scrollHtml };
     } catch (error) {
       console.error('[Comic] Generate comic error:', error);
       return { success: false, error: error instanceof Error ? error.message : '生成漫画失败' };
@@ -225,135 +305,331 @@ export class ComicService {
   }
   
   /**
-   * 生成漫画脚本 - 使用深度分析数据
+   * 深度提取Agent分析数据 - 全面整合
    */
-  private async generateComicScript(
-    report: Partial<AnalysisReport>,
-    targetPanels: number
-  ): Promise<ComicScript | null> {
-    // 准备分析数据摘要
-    const analysisData = this.prepareAnalysisData(report);
-    
-    const prompt = `${COMIC_PROMPTS.SCRIPT_GENERATOR}
+  private extractDeepAgentData(report: Partial<AnalysisReport>): {
+    profitability: { summary: string; metrics: string[]; insights: string[]; risks: string[]; opportunities: string[] };
+    balanceSheet: { summary: string; metrics: string[]; insights: string[]; risks: string[] };
+    cashFlow: { summary: string; metrics: string[]; insights: string[]; risks: string[] };
+    earningsQuality: { summary: string; metrics: string[]; insights: string[] };
+    risk: { summary: string; keyRisks: string[]; overallLevel: string };
+    businessInsight: { summary: string; advantages: string[]; position: string };
+    businessModel: { summary: string; moat: string; drivers: string[] };
+    forecast: { summary: string; targets: string[]; catalysts: string[] };
+    valuation: { summary: string; metrics: string[]; assessment: string };
+    conclusion: { score: number; recommendation: string; keyTakeaways: string[]; strengths: string[]; weaknesses: string[] };
+  } {
+    const data = {
+      profitability: { summary: '', metrics: [] as string[], insights: [] as string[], risks: [] as string[], opportunities: [] as string[] },
+      balanceSheet: { summary: '', metrics: [] as string[], insights: [] as string[], risks: [] as string[] },
+      cashFlow: { summary: '', metrics: [] as string[], insights: [] as string[], risks: [] as string[] },
+      earningsQuality: { summary: '', metrics: [] as string[], insights: [] as string[] },
+      risk: { summary: '', keyRisks: [] as string[], overallLevel: '中' },
+      businessInsight: { summary: '', advantages: [] as string[], position: '' },
+      businessModel: { summary: '', moat: '', drivers: [] as string[] },
+      forecast: { summary: '', targets: [] as string[], catalysts: [] as string[] },
+      valuation: { summary: '', metrics: [] as string[], assessment: '' },
+      conclusion: { score: 0, recommendation: '', keyTakeaways: [] as string[], strengths: [] as string[], weaknesses: [] as string[] },
+    };
 
-**分析数据：**
-${analysisData}
-
-**要求生成 ${targetPanels} 个漫画面板。**
-
-请确保：
-1. 主角形象与公司特点契合（如茅台=酒庄主人，银行=金融管家，科技公司=年轻创新者）
-2. 每个面板的 imagePrompt 要详细描述场景、角色、动作、情绪、光线、构图
-3. 使用拟人化的方式展示财务数据（如收入=金币流入，利润=能量提升，负债=背负重物）
-4. 商业插画风格，专业但不失趣味
-5. 最后一个面板要明确传达投资建议`;
-
-    try {
-      const response = await fetch(`${this.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'gemini-2.5-flash',
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.8,
-          max_tokens: 8192,
-        }),
-      });
-      
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('Script generation API error:', response.status, errorText);
-        return null;
+    // 盈利能力深度提取
+    if (report.profitabilityResult) {
+      const p = report.profitabilityResult;
+      data.profitability.summary = p.summary?.oneSentence || '';
+      if (p.keyMetrics) {
+        data.profitability.metrics = p.keyMetrics.map((m: { name: string; value: string; status: string }) => 
+          `${m.name}: ${m.value} (${m.status})`
+        );
       }
-      
-      const result = await response.json() as {
-        choices: Array<{ message: { content: string } }>;
-      };
-      
-      const content = result.choices[0]?.message?.content;
-      if (!content) return null;
-      
-      // 解析JSON（处理可能的markdown代码块）
-      const jsonMatch = content.match(/```json\s*([\s\S]*?)\s*```/) || 
-                       content.match(/```\s*([\s\S]*?)\s*```/);
-      const jsonStr = jsonMatch ? jsonMatch[1] : content;
-      
-      try {
-        return JSON.parse(jsonStr.trim());
-      } catch (parseError) {
-        console.error('Failed to parse comic script JSON:', parseError);
-        // 尝试修复常见的JSON问题
-        const fixedJson = jsonStr
-          .replace(/,\s*}/g, '}')
-          .replace(/,\s*]/g, ']')
-          .trim();
-        return JSON.parse(fixedJson);
+      if (p.detailedAnalysis) {
+        const da = p.detailedAnalysis;
+        if (da.revenueAnalysis?.trend) data.profitability.insights.push(`营收趋势: ${da.revenueAnalysis.trend.substring(0, 100)}...`);
+        if (da.profitabilityAnalysis?.grossMarginTrend) data.profitability.insights.push(`毛利率: ${da.profitabilityAnalysis.grossMarginTrend.substring(0, 100)}...`);
+        if (da.competitivePosition?.moat) data.profitability.insights.push(`护城河: ${da.competitivePosition.moat.substring(0, 100)}...`);
       }
-    } catch (error) {
-      console.error('Generate script error:', error);
-      return null;
+      data.profitability.risks = (p.risks || []).slice(0, 3);
+      data.profitability.opportunities = (p.opportunities || []).slice(0, 3);
     }
+
+    // 资产负债深度提取
+    if (report.balanceSheetResult) {
+      const b = report.balanceSheetResult;
+      data.balanceSheet.summary = b.summary?.oneSentence || '';
+      if (b.keyMetrics) {
+        data.balanceSheet.metrics = b.keyMetrics.map((m: { name: string; value: string; status: string }) => 
+          `${m.name}: ${m.value} (${m.status})`
+        );
+      }
+      if (b.detailedAnalysis) {
+        const da = b.detailedAnalysis;
+        if (da.assetQuality?.assessment) data.balanceSheet.insights.push(`资产质量: ${da.assetQuality.assessment.substring(0, 100)}...`);
+        if (da.liquidityAnalysis?.assessment) data.balanceSheet.insights.push(`流动性: ${da.liquidityAnalysis.assessment.substring(0, 100)}...`);
+      }
+      data.balanceSheet.risks = (b.risks || []).slice(0, 3);
+    }
+
+    // 现金流深度提取
+    if (report.cashFlowResult) {
+      const c = report.cashFlowResult;
+      data.cashFlow.summary = c.summary?.oneSentence || '';
+      if (c.keyMetrics) {
+        data.cashFlow.metrics = c.keyMetrics.map((m: { name: string; value: string; status: string }) => 
+          `${m.name}: ${m.value} (${m.status})`
+        );
+      }
+      if (c.detailedAnalysis) {
+        const da = c.detailedAnalysis;
+        if (da.operatingCashFlow?.assessment) data.cashFlow.insights.push(`经营现金流: ${da.operatingCashFlow.assessment.substring(0, 100)}...`);
+        if (da.freeCashFlow?.assessment) data.cashFlow.insights.push(`自由现金流: ${da.freeCashFlow.assessment.substring(0, 100)}...`);
+      }
+      data.cashFlow.risks = (c.risks || []).slice(0, 3);
+    }
+
+    // 盈利质量深度提取
+    if (report.earningsQualityResult) {
+      const e = report.earningsQualityResult;
+      data.earningsQuality.summary = e.summary?.oneSentence || '';
+      if (e.keyMetrics) {
+        data.earningsQuality.metrics = e.keyMetrics.map((m: { name: string; value: string; status: string }) => 
+          `${m.name}: ${m.value} (${m.status})`
+        );
+      }
+      if (e.detailedAnalysis?.qualityAssessment) {
+        data.earningsQuality.insights.push(e.detailedAnalysis.qualityAssessment.substring(0, 150));
+      }
+    }
+
+    // 风险评估深度提取
+    if (report.riskResult) {
+      const r = report.riskResult;
+      data.risk.summary = r.summary?.oneSentence || '';
+      data.risk.overallLevel = r.summary?.overallRisk || '中';
+      if (r.keyRisks) {
+        data.risk.keyRisks = r.keyRisks.slice(0, 5);
+      } else if (r.risks) {
+        data.risk.keyRisks = r.risks.slice(0, 5);
+      }
+    }
+
+    // 业务洞察深度提取
+    if (report.businessInsightResult) {
+      const bi = report.businessInsightResult;
+      data.businessInsight.summary = bi.summary?.oneSentence || '';
+      data.businessInsight.position = bi.summary?.industryPosition || '';
+      if (bi.summary?.competitiveAdvantage) {
+        data.businessInsight.advantages.push(bi.summary.competitiveAdvantage);
+      }
+      if (bi.detailedAnalysis?.competitiveAdvantages) {
+        data.businessInsight.advantages.push(...bi.detailedAnalysis.competitiveAdvantages.slice(0, 3));
+      }
+    }
+
+    // 商业模式深度提取
+    if (report.businessModelResult) {
+      const bm = report.businessModelResult;
+      data.businessModel.summary = bm.summary?.oneSentence || '';
+      data.businessModel.moat = bm.summary?.moatStrength || '';
+      if (bm.detailedAnalysis?.growthDrivers && Array.isArray(bm.detailedAnalysis.growthDrivers)) {
+        data.businessModel.drivers = bm.detailedAnalysis.growthDrivers.slice(0, 3);
+      }
+    }
+
+    // 预测深度提取
+    if (report.forecastResult) {
+      const f = report.forecastResult;
+      data.forecast.summary = f.summary?.oneSentence || '';
+      if (f.targetPrices && typeof f.targetPrices === 'object') {
+        data.forecast.targets = Object.entries(f.targetPrices).map(([k, v]) => `${k}: ${v}`);
+      }
+      if (f.catalysts && Array.isArray(f.catalysts)) {
+        data.forecast.catalysts = f.catalysts.slice(0, 3);
+      }
+    }
+
+    // 估值深度提取
+    if (report.valuationResult) {
+      const v = report.valuationResult;
+      data.valuation.summary = v.summary?.oneSentence || '';
+      data.valuation.assessment = v.summary?.valuationLevel || '';
+      if (v.keyMetrics) {
+        data.valuation.metrics = v.keyMetrics.map((m: { name: string; value: string }) => `${m.name}: ${m.value}`);
+      }
+    }
+
+    // 最终结论深度提取
+    if (report.finalConclusion) {
+      const f = report.finalConclusion;
+      data.conclusion.score = f.summary?.score || f.companyQuality?.score || 0;
+      data.conclusion.recommendation = f.summary?.recommendation || f.recommendation?.action || '';
+      data.conclusion.keyTakeaways = f.keyTakeaways || [];
+      data.conclusion.strengths = f.companyQuality?.keyStrengths || [];
+      data.conclusion.weaknesses = f.companyQuality?.keyWeaknesses || [];
+    }
+
+    return data;
   }
 
   /**
-   * 生成漫画脚本 - 使用IP角色系统（新增方法）
+   * 生成增强版漫画脚本 - 每格一个大标题+四小格
    */
-  private async generateComicScriptWithCharacter(
+  private async generateEnhancedComicScript(
     report: Partial<AnalysisReport>,
     targetPanels: number,
     character: IPCharacter
   ): Promise<ComicScript | null> {
-    // 准备分析数据摘要
-    const analysisData = this.prepareAnalysisData(report);
+    // 深度提取Agent数据
+    const agentData = this.extractDeepAgentData(report);
     const dialogueStyle = characterService.getDialogueStyle(character);
     
-    const prompt = `你是一位顶级的财报漫画创意总监。
+    // 构建详细的分析数据JSON
+    const analysisDataJson = JSON.stringify({
+      company: {
+        name: report.companyName,
+        code: report.companyCode,
+        reportPeriod: report.reportPeriod,
+      },
+      agentAnalysis: agentData,
+    }, null, 2);
 
-## 你的任务
-将财报分析数据转化为一个由特定IP角色演绎的趣味漫画脚本。
+    const prompt = `你是一位顶级的财经信息图表设计师和漫画创意总监，擅长将复杂的财务数据转化为视觉化的信息图表漫画。
+
+## 核心任务
+参考微信公众号财经科普长图文的风格（如参考图片所示），将财报分析数据转化为8格信息图表漫画。每格漫画包含：
+- 1个醒目的大标题
+- 4个小格子（每个小格子有编号、小标题、核心内容、图标建议）
+- IP角色在旁边进行讲解
+
+## 设计理念
+1. **信息密度高**：每格漫画承载一个完整主题，4个小格子展示该主题的4个关键维度
+2. **视觉层次清晰**：大标题突出，小格子整齐排列，数据用颜色和图标强调
+3. **内容来源明确**：每格漫画对应一个分析Agent的输出，确保内容专业准确
+4. **前后文一致**：8格漫画形成完整的分析逻辑链，从介绍→分析→风险→结论
 
 ## 指定IP角色
 - **角色名称**: ${character.name} (${character.displayName})
 - **角色描述**: ${character.description}
 - **性格特点**: ${character.personality}
-- **标志性台词**: ${character.catchphrase || '无'}
-- **来源**: ${character.source}
+- **视觉风格**: ${character.visualStyle}
+- **配色方案**: ${character.colorPalette.join(', ')}
 
-## 对话风格参考
-- 自我介绍: "${dialogueStyle.greetingStyle}"
-- 数据展示: "${dialogueStyle.dataStyle}"
-- 结论表达: "${dialogueStyle.conclusionStyle}"
+## 完整的Agent分析数据（必须充分使用）
+${analysisDataJson}
 
-## 财报分析数据
-${analysisData}
+## 8格漫画结构要求
 
-## 漫画脚本要求
+### 第1格：公司名片 [来源: 基础信息]
+大标题: "${report.companyName}：我是谁？"
+四小格:
+1. 公司全称和股票代码
+2. 所属行业和主营业务
+3. 报告期间
+4. ${character.name}的开场白
 
-### 结构要求（固定${targetPanels}格）
-1. **第1格 [自我介绍]**: ${character.name}以{company}的身份登场自我介绍
-2. **第2格 [盈利能力]**: 展示营收、毛利率、净利率等数据
-3. **第3格 [资产负债]**: 展示资产负债率、流动比率等
-4. **第4格 [现金流]**: 展示经营现金流、自由现金流等
-5. **第5格 [盈利质量]**: 展示盈利可持续性分析
-6. **第6格 [风险评估]**: 展示主要风险和警示
-7. **第7格 [业务洞察]**: 展示竞争优势和行业地位
-8. **第8格 [投资结论]**: 综合评分和投资建议，附"AI生成，仅供参考"
+### 第2格：盈利能力 [来源: PROFITABILITY Agent]
+大标题: "赚钱能力如何？"
+四小格: 从 agentAnalysis.profitability 中提取4个最关键的指标和洞察
 
-### imagePrompt要求（英文）
-每个面板的imagePrompt必须包含：
-1. 角色外观描述（参考：${character.visualStyle}）
-2. 场景和背景描述
-3. 角色动作和表情
-4. 必须嵌入图像中的文字（TEXT IN IMAGE部分）
-5. 配色方案（参考：${character.colorPalette.join(', ')}）
+### 第3格：资产负债 [来源: BALANCE_SHEET Agent]
+大标题: "家底有多厚？"
+四小格: 从 agentAnalysis.balanceSheet 中提取4个最关键的指标和洞察
 
-## 输出格式（JSON）
+### 第4格：现金流 [来源: CASH_FLOW Agent]
+大标题: "现金流好不好？"
+四小格: 从 agentAnalysis.cashFlow 中提取4个最关键的指标和洞察
+
+### 第5格：盈利质量 [来源: EARNINGS_QUALITY Agent]
+大标题: "利润含金量？"
+四小格: 从 agentAnalysis.earningsQuality 中提取4个最关键的指标和洞察
+
+### 第6格：风险评估 [来源: RISK Agent]
+大标题: "有哪些风险？"
+四小格: 从 agentAnalysis.risk 中提取4个最关键的风险点
+- 风险等级: ${agentData.risk.overallLevel}
+
+### 第7格：竞争优势 [来源: BUSINESS_INSIGHT + BUSINESS_MODEL Agent]
+大标题: "护城河在哪？"
+四小格: 从 agentAnalysis.businessInsight 和 businessModel 中提取竞争优势和商业模式亮点
+
+### 第8格：投资结论 [来源: FINAL_CONCLUSION Agent]
+大标题: "最终结论"
+四小格:
+1. 综合评分: ${agentData.conclusion.score}/100
+2. 投资建议: ${agentData.conclusion.recommendation}
+3. 核心优势（1条）
+4. 主要风险（1条）+ "AI生成，仅供参考"
+
+## imagePrompt 生成指南（参考Gemini最佳实践）
+
+为每格生成高质量的英文imagePrompt，必须包含：
+
+### 1. 整体构图描述
+\`\`\`
+Create a professional financial infographic poster with a cute cartoon character.
+Layout: [描述整体布局 - 大标题在顶部，4个小格子2x2排列，角色在侧边]
+\`\`\`
+
+### 2. 大标题区域
+\`\`\`
+HEADER SECTION:
+- Large bold Chinese title: "[大标题中文]"
+- Subtitle in smaller font: "[副标题]"
+- Background: gradient from [color1] to [color2]
+\`\`\`
+
+### 3. 四小格内容区域
+\`\`\`
+FOUR INFO CARDS (2x2 grid layout):
+Card 1 (top-left): 
+  - Number badge: "1"
+  - Title: "[小标题1]"
+  - Content: "[内容1]"
+  - Icon: [图标描述]
+  
+Card 2 (top-right):
+  - Number badge: "2"
+  - Title: "[小标题2]"
+  - Content: "[内容2]"
+  - Icon: [图标描述]
+  
+Card 3 (bottom-left):
+  - Number badge: "3"
+  - Title: "[小标题3]"
+  - Content: "[内容3]"
+  - Icon: [图标描述]
+  
+Card 4 (bottom-right):
+  - Number badge: "4"
+  - Title: "[小标题4]"
+  - Content: "[内容4]"
+  - Icon: [图标描述]
+\`\`\`
+
+### 4. 角色区域
+\`\`\`
+CHARACTER SECTION:
+- ${character.visualStyle}
+- Pose: [描述角色姿势和表情]
+- Speech bubble: "[角色台词]"
+- Position: [角色位置]
+\`\`\`
+
+### 5. 风格要求
+\`\`\`
+STYLE REQUIREMENTS:
+- Clean modern infographic design
+- Soft pastel gradient background (purple, pink, blue, mint)
+- Rounded corners on all cards
+- Clear visual hierarchy
+- ALL CHINESE TEXT MUST BE CLEARLY RENDERED
+- Cute cartoon aesthetic matching Chinese animation style
+- Color palette: ${character.colorPalette.join(', ')}
+- 4K high quality digital illustration
+\`\`\`
+
+## 输出格式（严格JSON）
 {
-  "title": "漫画标题（如：哪吒带你看{公司名}财报）",
-  "theme": "主题概述",
+  "title": "漫画标题",
+  "theme": "主题",
   "mainCharacter": {
     "name": "${character.displayName}",
     "description": "${character.description}",
@@ -362,22 +638,37 @@ ${analysisData}
   "panels": [
     {
       "panelNumber": 1,
+      "sectionTitle": "大标题（中文）",
+      "agentSource": "来源Agent名称",
+      "subPanels": [
+        {
+          "number": 1,
+          "title": "小标题1",
+          "content": "核心内容（简洁，不超过15字）",
+          "icon": "建议图标（如📊💰📈⚠️等）",
+          "highlight": "高亮数据（如有）"
+        },
+        // ... 共4个小格
+      ],
       "scene": "场景描述",
-      "action": "角色动作（要符合${character.name}的性格）",
-      "dialogue": "对话框文字（中文，符合角色说话风格）",
-      "dataLabels": ["数据标签1", "数据标签2"],
-      "caption": "标题或说明文字",
-      "warningText": "风险提示（如有）",
-      "visualMetaphor": "视觉隐喻描述",
-      "imagePrompt": "英文图片生成提示词，必须包含角色特征和TEXT IN IMAGE部分",
+      "action": "角色动作",
+      "dialogue": "角色台词（符合${character.name}性格）",
+      "caption": "说明文字",
+      "visualMetaphor": "视觉隐喻",
+      "imagePrompt": "完整的英文图片生成提示词（按上述指南格式）",
       "mood": "积极/中性/谨慎"
     }
+    // ... 共8格
   ],
-  "financialHighlights": ["财务亮点1", "财务亮点2"],
-  "investmentMessage": "核心投资建议"
+  "financialHighlights": ["财务亮点1", "财务亮点2", "财务亮点3"],
+  "investmentMessage": "核心投资建议（一句话）"
 }
 
-请确保对话和表演符合${character.name}的性格特点！`;
+请确保：
+1. 每格的subPanels必须有4个小格子
+2. 内容必须来自对应的Agent分析数据
+3. imagePrompt必须详细、结构化、包含所有文字
+4. 角色台词符合${character.name}的性格特点`;
 
     try {
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
@@ -387,10 +678,10 @@ ${analysisData}
           'Authorization': `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify({
-          model: 'gemini-2.5-flash',
+          model: SCRIPT_MODEL,
           messages: [{ role: 'user', content: prompt }],
-          temperature: 0.8,
-          max_tokens: 8192,
+          temperature: 0.7,
+          max_tokens: 16384,
         }),
       });
       
@@ -423,74 +714,347 @@ ${analysisData}
         return JSON.parse(fixedJson);
       }
     } catch (error) {
-      console.error('Generate script with character error:', error);
+      console.error('Generate enhanced script error:', error);
       return null;
     }
   }
 
   /**
-   * 使用IP角色构建图片提示词
+   * 构建增强版图片提示词 - 参考Gemini最佳实践
+   * 支持面板特定模板配置
    */
-  private buildIPCharacterPrompt(
+  private buildEnhancedImagePrompt(
     panel: ComicScript['panels'][0],
-    character: IPCharacter
+    character: IPCharacter,
+    panelIndex: number = 0
   ): string {
-    const dialogue = panel.dialogue || '';
-    const caption = panel.caption || '';
-    const dataLabels = (panel as unknown as { dataLabels?: string[] }).dataLabels || [];
-    const warningText = (panel as unknown as { warningText?: string }).warningText || '';
+    const subPanels = panel.subPanels || [];
+    const template = getPanelTemplate(panelIndex);
     
-    // 构建文字嵌入指令
-    const textInstructions = [];
-    if (dialogue) {
-      textInstructions.push(`Speech bubble text: "${dialogue}"`);
-    }
-    if (dataLabels.length > 0) {
-      textInstructions.push(`Data labels: ${dataLabels.map(d => `"${d}"`).join(', ')}`);
-    }
-    if (caption) {
-      textInstructions.push(`Title text: "${caption}"`);
-    }
-    if (warningText) {
-      textInstructions.push(`Warning label: "${warningText}"`);
-    }
+    // 构建四小格内容描述
+    const cardsDescription = subPanels.map((sp, idx) => {
+      const positions = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+      return `Card ${idx + 1} (${positions[idx]}):
+  - Circle number badge with "${sp.number}"
+  - Title text: "${sp.title}"
+  - Content text: "${sp.content}"
+  - Icon: ${sp.icon || '📊'}
+  ${sp.highlight ? `- Highlighted value: "${sp.highlight}"` : ''}`;
+    }).join('\n\n');
     
-    return `Create a cute cartoon comic panel featuring the character from Chinese animation "${character.source}":
+    // 构建面板特定的安全约束和避免元素
+    let safetySection = '';
+    if (template.safetyConstraints || template.avoidElements) {
+      safetySection = `\n=== PANEL-SPECIFIC SAFETY GUIDELINES ===\n`;
+      if (template.safetyConstraints) {
+        safetySection += `${template.safetyConstraints}\n`;
+      }
+      if (template.avoidElements && template.avoidElements.length > 0) {
+        safetySection += `\nAVOID these elements: ${template.avoidElements.join(', ')}\n`;
+      }
+    }
 
-=== CHARACTER ===
-${character.visualStyle}
-Current action: ${panel.action}
-Expression/Mood: ${panel.mood}
+    return `Create a professional financial infographic poster in cute cartoon style.
 
-=== SCENE ===
-${panel.scene}
-Visual metaphor: ${panel.visualMetaphor || 'financial data visualization'}
+=== OVERALL COMPOSITION ===
+- Square poster layout (1:1 aspect ratio, 1024x1024)
+- Large eye-catching header at top
+- 4 information cards arranged in 2x2 grid in center
+- Cute cartoon character on the side providing commentary
+- Soft gradient background with modern aesthetic
+- Background theme: ${template.backgroundTheme}
 
-=== TEXT IN IMAGE (CRITICAL - ALL TEXT MUST BE VISIBLE) ===
-${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant financial data labels'}
+=== HEADER SECTION ===
+- Large bold Chinese title: "${panel.sectionTitle}"
+- Font: Bold, modern sans-serif
+- Color scheme: ${template.colorScheme}
+- Decorative elements: ${template.visualElements.slice(0, 2).join(', ')}
+
+=== FOUR INFO CARDS (2x2 GRID) ===
+${cardsDescription}
+
+Card styling:
+- Rounded rectangle shape with soft shadow
+- Icon style: ${template.iconStyle}
+- Emphasis style: ${template.emphasisStyle}
+- Number badge: Circular, colored, positioned top-left of each card
+- Clear typography hierarchy: title bold, content regular
+- Consistent padding and spacing
+
+=== CHARACTER SECTION ===
+Character: ${character.name} from ${character.source}
+Visual style: ${character.visualStyle}
+Current pose: ${template.characterPose}
+Expression: ${panel.mood === '积极' ? 'happy and enthusiastic' : panel.mood === '谨慎' ? 'thoughtful and careful' : 'neutral and professional'}
+Speech bubble text: "${panel.dialogue || ''}"
+Position: Right side of the poster, partially overlapping the card area
 
 === STYLE REQUIREMENTS ===
-- Cute chibi cartoon style matching Chinese animated movie aesthetic
-- Color palette: ${character.colorPalette.join(', ')}
-- Soft pastel gradient background
-- Clean modern infographic elements
-- Speech bubbles with rounded corners for dialogue
-- Data displayed in colorful info boxes
-- High quality 4K digital illustration
-- ALL CHINESE TEXT MUST BE CLEARLY RENDERED AND READABLE
+- Clean, modern infographic design language
+- Soft pastel gradient background (mix of ${character.colorPalette.join(', ')})
+- All corners rounded (border-radius feel)
+- Clear visual hierarchy with size and color contrast
+- Cute chibi cartoon aesthetic for character
+- Professional data visualization elements
+- Visual elements: ${template.visualElements.join(', ')}
+- High contrast for readability
+- 4K quality digital illustration
 
-=== COMPOSITION ===
-- Character on one side, data/charts on the other
-- Balanced layout suitable for vertical scroll reading
-- Panel height optimized for mobile viewing`;
+=== CRITICAL TEXT RENDERING ===
+ALL CHINESE TEXT MUST BE:
+- Clearly rendered and fully readable
+- Proper font size (title: large, content: medium)
+- High contrast against background
+- No text cut off or blurred
+
+=== MOOD & ATMOSPHERE ===
+Overall mood: ${panel.mood}
+Layout hints: ${template.layoutHints}
+Visual metaphor: ${panel.visualMetaphor}
+Scene context: ${panel.scene}${safetySection}`;
   }
 
   /**
-   * 生成长图文漫画HTML（适合微信公众号）
+   * 使用 Gemini 生成图片 - 带重试机制
+   */
+  private async generateImageWithGemini(prompt: string, panelIndex: number): Promise<string> {
+    let lastError = '';
+    let errorType: ImageGenerationFailure['errorType'] = 'unknown';
+    
+    for (let attempt = 1; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
+      const startTime = Date.now();
+      
+      try {
+        console.log(`[Comic] Panel ${panelIndex + 1}: Attempt ${attempt}/${RETRY_CONFIG.maxRetries} - Calling ${IMAGE_MODEL} (prompt length: ${prompt.length})...`);
+        
+        // 使用 AbortController 实现超时
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), RETRY_CONFIG.timeoutMs);
+        
+        const response = await fetch(`${this.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.apiKey}`,
+          },
+          body: JSON.stringify({
+            model: IMAGE_MODEL,
+            messages: [{ role: 'user', content: prompt }],
+            max_tokens: 4096,
+          }),
+          signal: controller.signal,
+        });
+        
+        clearTimeout(timeoutId);
+        const elapsed = Date.now() - startTime;
+        console.log(`[Comic] Panel ${panelIndex + 1}: API response in ${elapsed}ms, status: ${response.status}`);
+        
+        if (!response.ok) {
+          const errorText = await response.text();
+          console.error(`[Comic] Panel ${panelIndex + 1}: Image generation error:`, response.status, errorText.substring(0, 500));
+          
+          // 分析错误类型
+          if (response.status === 400 && (errorText.includes('safety') || errorText.includes('blocked') || errorText.includes('policy'))) {
+            errorType = 'safety_filter';
+            lastError = `安全过滤：内容可能触发了安全策略 (HTTP ${response.status})`;
+          } else if (response.status >= 500) {
+            errorType = 'api_error';
+            lastError = `服务器错误 (HTTP ${response.status})`;
+          } else {
+            errorType = 'api_error';
+            lastError = `API错误 (HTTP ${response.status}): ${errorText.substring(0, 100)}`;
+          }
+          
+          // 如果是安全过滤，不再重试（提示词需要调整）
+          if (errorType === 'safety_filter') {
+            console.warn(`[Comic] Panel ${panelIndex + 1}: Safety filter triggered, skipping retries`);
+            break;
+          }
+          
+          // 等待后重试
+          if (attempt < RETRY_CONFIG.maxRetries) {
+            const delay = RETRY_CONFIG.retryDelayMs * attempt;
+            console.log(`[Comic] Panel ${panelIndex + 1}: Waiting ${delay}ms before retry...`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+          }
+          continue;
+        }
+        
+        const result = await response.json() as {
+          choices: Array<{ message: { content: string } }>;
+          images?: Array<{ url: string }>;
+        };
+        
+        // 检查是否直接返回图片URL
+        if (result.images && result.images.length > 0) {
+          console.log(`[Comic] Panel ${panelIndex + 1}: Success! Got image from images array`);
+          this.generationFailures.delete(panelIndex); // 清除之前的失败记录
+          return result.images[0].url;
+        }
+        
+        // 从响应内容中提取图片URL
+        const content = result.choices[0]?.message?.content || '';
+        const imageUrl = this.extractImageUrl(content);
+        
+        if (imageUrl) {
+          console.log(`[Comic] Panel ${panelIndex + 1}: Success! Extracted image URL (${imageUrl.substring(0, 50)}...)`);
+          this.generationFailures.delete(panelIndex); // 清除之前的失败记录
+          return imageUrl;
+        }
+        
+        // 没有找到图片URL
+        errorType = 'no_image';
+        lastError = `模型未返回图片，响应内容: ${content.substring(0, 200)}...`;
+        console.warn(`[Comic] Panel ${panelIndex + 1}: No image URL found, content preview: ${content.substring(0, 200)}...`);
+        
+        // 等待后重试
+        if (attempt < RETRY_CONFIG.maxRetries) {
+          const delay = RETRY_CONFIG.retryDelayMs * attempt;
+          console.log(`[Comic] Panel ${panelIndex + 1}: Waiting ${delay}ms before retry...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        
+      } catch (error) {
+        const elapsed = Date.now() - startTime;
+        
+        if (error instanceof Error && error.name === 'AbortError') {
+          errorType = 'timeout';
+          lastError = `请求超时 (${RETRY_CONFIG.timeoutMs / 1000}秒)`;
+          console.error(`[Comic] Panel ${panelIndex + 1}: Request timeout after ${elapsed}ms`);
+        } else {
+          errorType = 'unknown';
+          lastError = `未知错误: ${error instanceof Error ? error.message : String(error)}`;
+          console.error(`[Comic] Panel ${panelIndex + 1}: Generate image error:`, error);
+        }
+        
+        // 等待后重试
+        if (attempt < RETRY_CONFIG.maxRetries) {
+          const delay = RETRY_CONFIG.retryDelayMs * attempt;
+          console.log(`[Comic] Panel ${panelIndex + 1}: Waiting ${delay}ms before retry...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+      }
+    }
+    
+    // 所有重试都失败了，记录详细信息
+    const failure: ImageGenerationFailure = {
+      panelIndex,
+      attempts: RETRY_CONFIG.maxRetries,
+      lastError,
+      errorType,
+      timestamp: Date.now(),
+    };
+    this.generationFailures.set(panelIndex, failure);
+    
+    console.error(`[Comic] Panel ${panelIndex + 1}: All ${RETRY_CONFIG.maxRetries} attempts failed. Error type: ${errorType}, Last error: ${lastError}`);
+    
+    // 返回带有错误信息的特殊标记（而不是普通的placeholder）
+    return this.getErrorImage(panelIndex, errorType, lastError);
+  }
+  
+  /**
+   * 获取生成失败的面板信息
+   */
+  getGenerationFailures(): ImageGenerationFailure[] {
+    return Array.from(this.generationFailures.values());
+  }
+  
+  /**
+   * 清除失败记录
+   */
+  clearGenerationFailures(): void {
+    this.generationFailures.clear();
+  }
+
+  private extractImageUrl(content: string): string | null {
+    // Base64格式优先
+    const mdBase64Match = content.match(/!\[.*?\]\((data:image\/[^)]+)\)/);
+    if (mdBase64Match) return mdBase64Match[1];
+    
+    const mdUrlMatch = content.match(/!\[.*?\]\((https?:\/\/[^)]+)\)/);
+    if (mdUrlMatch) return mdUrlMatch[1];
+    
+    const base64Match = content.match(/(data:image\/[a-zA-Z]+;base64,[A-Za-z0-9+/=]+)/);
+    if (base64Match) return base64Match[1];
+    
+    const httpsUrlMatch = content.match(/https?:\/\/[^\s"'<>]+\.(png|jpg|jpeg|gif|webp)[^\s"'<>]*/i);
+    if (httpsUrlMatch) return httpsUrlMatch[0].replace(/["'>]+$/, '');
+    
+    const imgMatch = content.match(/<img[^>]+src=["']([^"']+)["']/i);
+    if (imgMatch) return imgMatch[1];
+    
+    const jsonUrlMatch = content.match(/["']url["']\s*:\s*["'](https?:\/\/[^"']+)["']/i);
+    if (jsonUrlMatch) return jsonUrlMatch[1];
+    
+    const anyUrlMatch = content.match(/https?:\/\/[^\s"'<>]{10,}/i);
+    if (anyUrlMatch) return anyUrlMatch[0];
+    
+    return null;
+  }
+
+  private getPlaceholderImage(panelIndex?: number): string {
+    const colors = ['1a1a2e', '2d2d44', '3d3d5c', '16213e', '1f2937'];
+    const color = colors[(panelIndex ?? 0) % colors.length];
+    const text = panelIndex !== undefined && panelIndex >= 0 ? `Panel+${panelIndex + 1}` : 'Comic+Panel';
+    return `https://via.placeholder.com/512x512/${color}/d4af37?text=${text}`;
+  }
+  
+  /**
+   * 获取错误提示图片 - 返回特殊标记的URL，前端可以根据此显示友好提示
+   */
+  private getErrorImage(panelIndex: number, errorType: ImageGenerationFailure['errorType'], errorMessage: string): string {
+    // 使用data URI编码错误信息，前端可以解析并显示友好提示
+    // 格式: placeholder://error/{panelIndex}/{errorType}/{base64ErrorMessage}
+    const encodedMessage = btoa(encodeURIComponent(errorMessage));
+    return `placeholder://error/${panelIndex}/${errorType}/${encodedMessage}`;
+  }
+  
+  /**
+   * 检查URL是否是错误标记
+   */
+  static isErrorImage(url: string): boolean {
+    return url.startsWith('placeholder://error/');
+  }
+  
+  /**
+   * 解析错误图片URL，获取错误详情
+   */
+  static parseErrorImage(url: string): { panelIndex: number; errorType: string; errorMessage: string } | null {
+    if (!ComicService.isErrorImage(url)) return null;
+    
+    const parts = url.replace('placeholder://error/', '').split('/');
+    if (parts.length < 3) return null;
+    
+    try {
+      return {
+        panelIndex: parseInt(parts[0], 10),
+        errorType: parts[1],
+        errorMessage: decodeURIComponent(atob(parts[2])),
+      };
+    } catch {
+      return null;
+    }
+  }
+  
+  /**
+   * 获取用户友好的错误提示消息
+   */
+  static getFriendlyErrorMessage(errorType: ImageGenerationFailure['errorType']): string {
+    const messages: Record<ImageGenerationFailure['errorType'], string> = {
+      'api_error': '图片生成服务暂时不可用，请稍后重试',
+      'safety_filter': '图片内容需要调整，正在优化中',
+      'no_image': '图片生成未成功，请刷新重试',
+      'timeout': '图片生成超时，请稍后重试',
+      'unknown': '图片生成遇到问题，请刷新重试',
+    };
+    return messages[errorType] || messages['unknown'];
+  }
+
+  /**
+   * 生成长图文HTML
    */
   private generateScrollComicHtml(comic: ComicData, companyName: string): string {
-    const panelHeight = 600; // 每格高度
-    const totalHeight = comic.panels.length * panelHeight;
+    const panelHeight = 700;
     
     return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -512,7 +1076,7 @@ ${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant 
       box-shadow: 0 0 30px rgba(0,0,0,0.2);
     }
     .comic-header {
-      background: linear-gradient(135deg, #E53935 0%, #FF7043 100%);
+      background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);
       color: white;
       padding: 40px 20px;
       text-align: center;
@@ -521,49 +1085,17 @@ ${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant 
       font-size: 28px;
       font-weight: bold;
       margin-bottom: 10px;
-      text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
-    }
-    .comic-header .subtitle {
-      font-size: 16px;
-      opacity: 0.9;
-    }
-    .comic-header .character-intro {
-      margin-top: 15px;
-      padding: 15px;
-      background: rgba(255,255,255,0.2);
-      border-radius: 10px;
-      font-size: 14px;
     }
     .comic-panel {
       position: relative;
       width: 100%;
       min-height: ${panelHeight}px;
       border-bottom: 3px solid #f0f0f0;
-      overflow: hidden;
-    }
-    .comic-panel:last-child {
-      border-bottom: none;
-    }
-    .panel-number {
-      position: absolute;
-      top: 15px;
-      left: 15px;
-      width: 40px;
-      height: 40px;
-      background: linear-gradient(135deg, #E53935 0%, #FF7043 100%);
-      color: white;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: bold;
-      font-size: 18px;
-      z-index: 10;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
     }
     .panel-image {
       width: 100%;
-      height: 450px;
+      height: auto;
+      min-height: 500px;
       object-fit: contain;
       background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
     }
@@ -577,31 +1109,7 @@ ${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant 
       color: #333;
       margin-bottom: 10px;
       padding-left: 15px;
-      border-left: 4px solid #E53935;
-    }
-    .panel-dialogue {
-      background: linear-gradient(135deg, #FFF9C4 0%, #FFECB3 100%);
-      padding: 15px 20px;
-      border-radius: 15px;
-      margin-bottom: 10px;
-      font-size: 16px;
-      color: #333;
-      position: relative;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    }
-    .panel-dialogue::before {
-      content: '"';
-      font-size: 40px;
-      color: #E53935;
-      position: absolute;
-      top: -5px;
-      left: 10px;
-      font-family: serif;
-    }
-    .panel-scene {
-      font-size: 14px;
-      color: #666;
-      font-style: italic;
+      border-left: 4px solid #8B5CF6;
     }
     .comic-footer {
       background: linear-gradient(135deg, #37474F 0%, #263238 100%);
@@ -609,42 +1117,10 @@ ${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant 
       padding: 30px 20px;
       text-align: center;
     }
-    .comic-footer .summary {
-      font-size: 18px;
-      font-weight: bold;
-      margin-bottom: 15px;
-      padding: 15px;
-      background: rgba(255,255,255,0.1);
-      border-radius: 10px;
-    }
-    .comic-footer .highlights {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 10px;
-      margin-bottom: 20px;
-    }
-    .comic-footer .highlight-tag {
-      background: rgba(255,255,255,0.2);
-      padding: 8px 15px;
-      border-radius: 20px;
-      font-size: 14px;
-    }
-    .comic-footer .disclaimer {
+    .disclaimer {
       font-size: 12px;
       color: rgba(255,255,255,0.7);
       margin-top: 20px;
-      padding-top: 15px;
-      border-top: 1px solid rgba(255,255,255,0.2);
-    }
-    .character-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(255,255,255,0.15);
-      padding: 8px 15px;
-      border-radius: 20px;
-      margin-top: 10px;
     }
   </style>
 </head>
@@ -652,408 +1128,45 @@ ${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant 
   <div class="comic-container">
     <div class="comic-header">
       <h1>${comic.title || companyName + '财报漫画解读'}</h1>
-      <div class="subtitle">AI财报分析 · 趣味漫画呈现</div>
-      ${comic.mainCharacter ? `
-      <div class="character-intro">
-        <div class="character-badge">
-          <span>🎭</span>
-          <span>本期角色：${comic.mainCharacter.name}</span>
-        </div>
-        <div style="margin-top: 10px; font-size: 13px;">${comic.mainCharacter.description}</div>
-      </div>
-      ` : ''}
+      <p>AI财报分析 · 信息图表漫画</p>
     </div>
-    
     ${comic.panels.map((panel, index) => `
     <div class="comic-panel">
-      <div class="panel-number">${index + 1}</div>
-      <img class="panel-image" src="${panel.imageUrl}" alt="Panel ${index + 1}" onerror="this.src='https://via.placeholder.com/750x450/f5f5f5/999?text=Panel+${index + 1}'">
+      <img class="panel-image" src="${panel.imageUrl}" alt="Panel ${index + 1}">
       <div class="panel-content">
         ${panel.caption ? `<div class="panel-caption">${panel.caption}</div>` : ''}
-        ${panel.dialogue ? `<div class="panel-dialogue">${panel.dialogue}</div>` : ''}
-        ${panel.scene ? `<div class="panel-scene">${panel.scene}</div>` : ''}
       </div>
     </div>
     `).join('')}
-    
     <div class="comic-footer">
-      ${comic.summary ? `<div class="summary">💡 ${comic.summary}</div>` : ''}
-      ${comic.financialHighlights && comic.financialHighlights.length > 0 ? `
-      <div class="highlights">
-        ${comic.financialHighlights.map(h => `<span class="highlight-tag">📊 ${h}</span>`).join('')}
-      </div>
-      ` : ''}
-      <div class="disclaimer">
-        ⚠️ AI生成内容，仅供参考，不构成投资建议<br>
-        数据来源：公开财报 | 生成时间：${new Date().toLocaleDateString('zh-CN')}
-      </div>
+      <p>${comic.summary || ''}</p>
+      <div class="disclaimer">⚠️ AI生成内容，仅供参考，不构成投资建议</div>
     </div>
   </div>
 </body>
 </html>`;
   }
-  
-  /**
-   * 准备分析数据摘要 - 8格漫画版本，包含所有Agent数据
-   */
+
+  // 兼容旧方法
   private prepareAnalysisData(report: Partial<AnalysisReport>): string {
-    const parts: string[] = [];
-    
-    // 基本信息
-    parts.push(`【公司基本信息】`);
-    parts.push(`公司名称：${report.companyName || '未知'}`);
-    parts.push(`股票代码：${report.companyCode || '未知'}`);
-    parts.push(`报告类型：${report.reportType || '年报'}`);
-    parts.push(`报告期：${report.reportPeriod || '最新'}`);
-    
-    // Agent 1: 盈利能力 PROFITABILITY
-    if (report.profitabilityResult) {
-      const p = report.profitabilityResult;
-      parts.push(`\n【Agent: 盈利能力分析 PROFITABILITY】`);
-      if (p.summary?.revenueGrowth) parts.push(`营收增长率：${p.summary.revenueGrowth}`);
-      if (p.summary?.grossMargin) parts.push(`毛利率：${p.summary.grossMargin}`);
-      if (p.summary?.netMargin) parts.push(`净利率：${p.summary.netMargin}`);
-      if (p.summary?.profitTrend) parts.push(`盈利趋势：${p.summary.profitTrend}`);
-      if (p.summary?.sustainability) parts.push(`可持续性：${p.summary.sustainability}`);
-      if (p.summary?.oneSentence) parts.push(`核心结论：${p.summary.oneSentence}`);
-    }
-    
-    // Agent 2: 资产负债 BALANCE_SHEET
-    if (report.balanceSheetResult) {
-      const b = report.balanceSheetResult;
-      parts.push(`\n【Agent: 资产负债分析 BALANCE_SHEET】`);
-      if (b.summary?.debtRatio) parts.push(`资产负债率：${b.summary.debtRatio}`);
-      if (b.summary?.currentRatio) parts.push(`流动比率：${b.summary.currentRatio}`);
-      if (b.summary?.quickRatio) parts.push(`速动比率：${b.summary.quickRatio}`);
-      if (b.summary?.financialHealth) parts.push(`财务健康度：${b.summary.financialHealth}`);
-      if (b.summary?.leverageRisk) parts.push(`杠杆风险：${b.summary.leverageRisk}`);
-      if (b.summary?.oneSentence) parts.push(`核心结论：${b.summary.oneSentence}`);
-    }
-    
-    // Agent 3: 现金流 CASH_FLOW
-    if (report.cashFlowResult) {
-      const c = report.cashFlowResult;
-      parts.push(`\n【Agent: 现金流分析 CASH_FLOW】`);
-      if (c.summary?.operatingCashFlow) parts.push(`经营现金流：${c.summary.operatingCashFlow}`);
-      if (c.summary?.freeCashFlow) parts.push(`自由现金流：${c.summary.freeCashFlow}`);
-      if (c.summary?.cashFlowQuality) parts.push(`现金流质量：${c.summary.cashFlowQuality}`);
-      if (c.summary?.cashFlowTrend) parts.push(`现金流趋势：${c.summary.cashFlowTrend}`);
-      if (c.summary?.oneSentence) parts.push(`核心结论：${c.summary.oneSentence}`);
-    }
-    
-    // Agent 4: 盈利质量 EARNINGS_QUALITY
-    if (report.earningsQualityResult) {
-      const e = report.earningsQualityResult;
-      parts.push(`\n【Agent: 盈利质量分析 EARNINGS_QUALITY】`);
-      if (e.summary?.earningsQuality) parts.push(`盈利质量等级：${e.summary.earningsQuality}`);
-      if (e.summary?.cashConversion) parts.push(`现金转换率：${e.summary.cashConversion}`);
-      if (e.summary?.sustainability) parts.push(`可持续性：${e.summary.sustainability}`);
-      if (e.summary?.oneSentence) parts.push(`核心结论：${e.summary.oneSentence}`);
-    }
-    
-    // Agent 5: 风险评估 RISK
-    if (report.riskResult) {
-      const r = report.riskResult;
-      parts.push(`\n【Agent: 风险评估 RISK】`);
-      if (r.summary?.overallRisk) parts.push(`综合风险等级：${r.summary.overallRisk}`);
-      if (r.summary?.debtRisk) parts.push(`负债风险：${r.summary.debtRisk}`);
-      if (r.summary?.liquidityRisk) parts.push(`流动性风险：${r.summary.liquidityRisk}`);
-      if (r.summary?.operationalRisk) parts.push(`经营风险：${r.summary.operationalRisk}`);
-      if (r.summary?.oneSentence) parts.push(`核心结论：${r.summary.oneSentence}`);
-      if (r.keyRisks?.length) {
-        parts.push(`主要风险点：${r.keyRisks.slice(0, 3).join('、')}`);
-      }
-    }
-    
-    // Agent 6: 业务洞察 BUSINESS_INSIGHT
-    if (report.businessInsightResult) {
-      const bi = report.businessInsightResult;
-      parts.push(`\n【Agent: 业务洞察 BUSINESS_INSIGHT】`);
-      if (bi.summary?.competitiveAdvantage) parts.push(`竞争优势：${bi.summary.competitiveAdvantage}`);
-      if (bi.summary?.industryPosition) parts.push(`行业地位：${bi.summary.industryPosition}`);
-      if (bi.summary?.growthPotential) parts.push(`增长潜力：${bi.summary.growthPotential}`);
-      if (bi.summary?.oneSentence) parts.push(`核心结论：${bi.summary.oneSentence}`);
-    }
-    
-    // Agent 7: 最终结论 FINAL_CONCLUSION
-    if (report.finalConclusion) {
-      const f = report.finalConclusion;
-      parts.push(`\n【Agent: 投资结论 FINAL_CONCLUSION】`);
-      if (f.summary?.score) parts.push(`综合评分：${f.summary.score}/100`);
-      if (f.summary?.recommendation) parts.push(`投资建议：${f.summary.recommendation}`);
-      if (f.summary?.suitableInvestorType) parts.push(`适合投资者：${f.summary.suitableInvestorType}`);
-      if (f.summary?.timeHorizon) parts.push(`建议持有期：${f.summary.timeHorizon}`);
-      if (f.keyTakeaways?.length) {
-        parts.push(`关键要点：`);
-        f.keyTakeaways.slice(0, 5).forEach((t: string, i: number) => {
-          parts.push(`  ${i + 1}. ${t}`);
-        });
-      }
-    }
-    
-    return parts.join('\n');
-  }
-  
-  /**
-   * 构建信息图表漫画风格的图片提示词
-   * 重点：文字必须嵌入图像中（对话框、数据标签、标题等）
-   */
-  private buildBusinessIllustrationPrompt(
-    panel: ComicScript['panels'][0],
-    mainCharacter: ComicScript['mainCharacter']
-  ): string {
-    // 提取面板中的文字元素
-    const dialogue = panel.dialogue || '';
-    const caption = panel.caption || '';
-    const dataLabels = (panel as unknown as { dataLabels?: string[] }).dataLabels || [];
-    const warningText = (panel as unknown as { warningText?: string }).warningText || '';
-    
-    // 构建文字嵌入指令
-    const textInstructions = [];
-    if (dialogue) {
-      textInstructions.push(`Speech bubble text: "${dialogue}"`);
-    }
-    if (dataLabels.length > 0) {
-      textInstructions.push(`Data labels in image: ${dataLabels.map(d => `"${d}"`).join(', ')}`);
-    }
-    if (caption) {
-      textInstructions.push(`Title/caption text: "${caption}"`);
-    }
-    if (warningText) {
-      textInstructions.push(`Warning label: "${warningText}"`);
-    }
-    
-    // 构建完整提示词
-    const prompt = `Create a cute cartoon infographic comic panel with TEXT EMBEDDED IN THE IMAGE:
-
-=== STYLE ===
-- Cute cartoon infographic style (like financial education comics)
-- Soft pastel gradient background (pink, light blue, mint green, coral)
-- Rounded friendly shapes and cute character design
-- Clean, modern, minimalist aesthetic
-- Information graphic elements (mini charts, trend arrows, data boxes)
-
-=== CHARACTER ===
-${mainCharacter.name}: ${mainCharacter.description}
-Expression/Pose: ${panel.action}
-
-=== SCENE ===
-${panel.scene}
-
-=== TEXT IN IMAGE (CRITICAL - MUST BE VISIBLE AND READABLE) ===
-${textInstructions.length > 0 ? textInstructions.join('\n') : 'Include relevant financial data labels'}
-
-=== VISUAL ELEMENTS ===
-${panel.imagePrompt}
-
-=== COMPOSITION ===
-- Character on one side, data/charts on the other
-- Speech bubbles with rounded corners
-- Data displayed in clean info boxes or floating labels
-- Mood: ${panel.mood}
-
-=== CRITICAL REQUIREMENTS ===
-1. ALL TEXT MUST BE CLEARLY RENDERED IN THE IMAGE (Chinese characters)
-2. Text should be large enough to read easily
-3. Use speech bubbles for dialogue
-4. Use info boxes or labels for data
-5. Maintain cute, friendly cartoon aesthetic
-6. Include mini chart elements if showing financial data`;
-
-    return prompt;
+    const agentData = this.extractDeepAgentData(report);
+    return JSON.stringify(agentData, null, 2);
   }
 
-  // 保留原始方法作为备用
-  private buildImagePrompt(
-    panel: ComicScript['panels'][0],
-    mainCharacter: ComicScript['mainCharacter']
-  ): string {
-    const stylePrefix = COMIC_PROMPTS.IMAGE_STYLE_PREFIX;
-    const styleSuffix = COMIC_PROMPTS.IMAGE_STYLE_SUFFIX;
-    
-    // 组合提示词
-    const prompt = `${stylePrefix}
-
-Scene: ${panel.scene}
-Action: ${panel.action}
-Main character: ${mainCharacter.name} - ${mainCharacter.description}
-Mood: ${panel.mood}
-Visual metaphor: ${panel.visualMetaphor}
-
-${panel.imagePrompt}
-
-${styleSuffix}`;
-
-    return prompt;
-  }
-  
-  /**
-   * 使用 Gemini 3 Pro Image Preview 生成图片
-   * 通过 VectorEngine API 调用 gemini-3-pro-image-preview 模型
-   */
-  private async generateImageWithGemini(prompt: string, panelIndex: number): Promise<string> {
-    const startTime = Date.now();
-    
-    try {
-      console.log(`[Comic] Panel ${panelIndex + 1}: Calling ${IMAGE_MODEL}...`);
-      
-      const response = await fetch(`${this.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: IMAGE_MODEL,
-          messages: [
-            {
-              role: 'user',
-              content: prompt,
-            },
-          ],
-          max_tokens: 4096,
-        }),
-      });
-      
-      const elapsed = Date.now() - startTime;
-      console.log(`[Comic] Panel ${panelIndex + 1}: API response in ${elapsed}ms, status: ${response.status}`);
-      
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error(`[Comic] Panel ${panelIndex + 1}: Image generation error:`, response.status, errorText.substring(0, 200));
-        return this.getPlaceholderImage(panelIndex);
-      }
-      
-      const result = await response.json() as {
-        choices: Array<{ message: { content: string } }>;
-        images?: Array<{ url: string }>;
-      };
-      
-      // 检查是否有直接的 images 字段（某些API可能返回这种格式）
-      if (result.images && result.images.length > 0) {
-        console.log(`[Comic] Panel ${panelIndex + 1}: Got image from images array`);
-        return result.images[0].url;
-      }
-      
-      const content = result.choices[0]?.message?.content || '';
-      
-      // 解析返回内容，尝试多种格式
-      const imageUrl = this.extractImageUrl(content);
-      
-      if (imageUrl) {
-        console.log(`[Comic] Panel ${panelIndex + 1}: Extracted image URL (${imageUrl.substring(0, 50)}...)`);
-        return imageUrl;
-      }
-      
-      console.log(`[Comic] Panel ${panelIndex + 1}: No image URL found, content preview: ${content.substring(0, 100)}...`);
-      return this.getPlaceholderImage(panelIndex);
-      
-    } catch (error) {
-      console.error(`[Comic] Panel ${panelIndex + 1}: Generate image error:`, error);
-      return this.getPlaceholderImage(panelIndex);
-    }
-  }
-
-  /**
-   * 从API响应内容中提取图片URL或Base64数据
-   */
-  private extractImageUrl(content: string): string | null {
-    // 1. 检查markdown图片格式 ![...](data:image/...) - Base64格式（优先）
-    const mdBase64Match = content.match(/!\[.*?\]\((data:image\/[^)]+)\)/);
-    if (mdBase64Match) {
-      console.log('[Comic] Found markdown base64 image');
-      return mdBase64Match[1];
-    }
-    
-    // 2. 检查markdown图片格式 ![...](https://...) - URL格式
-    const mdUrlMatch = content.match(/!\[.*?\]\((https?:\/\/[^)]+)\)/);
-    if (mdUrlMatch) {
-      console.log('[Comic] Found markdown URL image');
-      return mdUrlMatch[1];
-    }
-    
-    // 3. 检查直接的base64格式
-    const base64Match = content.match(/(data:image\/[a-zA-Z]+;base64,[A-Za-z0-9+/=]+)/);
-    if (base64Match) {
-      console.log('[Comic] Found direct base64 image');
-      return base64Match[1];
-    }
-    
-    // 4. 检查直接的HTTPS URL（带图片扩展名）
-    const httpsUrlMatch = content.match(/https?:\/\/[^\s"'<>]+\.(png|jpg|jpeg|gif|webp)[^\s"'<>]*/i);
-    if (httpsUrlMatch) {
-      console.log('[Comic] Found HTTPS image URL');
-      return httpsUrlMatch[0].replace(/["'>]+$/, '');
-    }
-    
-    // 5. 检查HTML img标签 <img src="...">
-    const imgMatch = content.match(/<img[^>]+src=["']([^"']+)["']/i);
-    if (imgMatch) {
-      console.log('[Comic] Found HTML img tag');
-      return imgMatch[1];
-    }
-    
-    // 6. 检查JSON格式的URL
-    const jsonUrlMatch = content.match(/["']url["']\s*:\s*["'](https?:\/\/[^"']+)["']/i);
-    if (jsonUrlMatch) {
-      console.log('[Comic] Found JSON URL');
-      return jsonUrlMatch[1];
-    }
-    
-    // 7. 检查任意HTTPS URL
-    const anyUrlMatch = content.match(/https?:\/\/[^\s"'<>]{10,}/i);
-    if (anyUrlMatch) {
-      console.log('[Comic] Found generic HTTPS URL');
-      return anyUrlMatch[0];
-    }
-    
-    return null;
-  }
-
-  /**
-   * 备用方法：使用旧的generateImage接口
-   */
-  private async generateImage(prompt: string): Promise<string> {
-    return this.generateImageWithGemini(prompt, -1);
-  }
-  
-  /**
-   * 获取占位图片 - 带面板编号
-   */
-  private getPlaceholderImage(panelIndex?: number): string {
-    const colors = ['1a1a2e', '2d2d44', '3d3d5c', '16213e', '1f2937'];
-    const color = colors[(panelIndex ?? 0) % colors.length];
-    const text = panelIndex !== undefined && panelIndex >= 0 
-      ? `Panel+${panelIndex + 1}` 
-      : 'Comic+Panel';
-    return `https://via.placeholder.com/512x512/${color}/d4af37?text=${text}`;
-  }
-  
-  /**
-   * 生成纯文字版漫画（作为图片生成的备选方案）
-   */
   async generateComicText(report: Partial<AnalysisReport>): Promise<string> {
     const analysisData = this.prepareAnalysisData(report);
     
-    const prompt = `你是一位幽默风趣的财经漫画家，请用文字描述一个4-6格漫画故事。
+    const prompt = `你是一位幽默风趣的财经漫画家，请用文字描述一个8格漫画故事。
 
-将以下财报分析转化为有趣的拟人化故事：
-
+将以下财报分析转化为有趣的故事：
 ${analysisData}
 
 要求：
-1. 把公司拟人化为一个角色（根据公司特点设定形象）
+1. 把公司拟人化为一个角色
 2. 用生动的场景和对话展示财务状况
 3. 每格包含：【场景描述】角色对话
 4. 语言通俗易懂，带有适当的幽默感
-5. 最后给出投资建议
-
-格式：
-【第1格】场景描述
-角色1："对话内容"
-角色2："对话内容"
-
-【第2格】...`;
+5. 最后给出投资建议`;
 
     try {
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
@@ -1063,34 +1176,648 @@ ${analysisData}
           'Authorization': `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify({
-          model: 'gemini-2.5-flash',
+          model: SCRIPT_MODEL,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.8,
           max_tokens: 4096,
         }),
       });
       
-      if (!response.ok) {
-        return '漫画生成失败，请稍后重试';
-      }
+      if (!response.ok) return '漫画生成失败，请稍后重试';
       
-      const result = await response.json() as {
-        choices: Array<{ message: { content: string } }>;
-      };
-      
+      const result = await response.json() as { choices: Array<{ message: { content: string } }> };
       return result.choices[0]?.message?.content || '漫画生成失败';
     } catch (error) {
       console.error('Generate comic text error:', error);
       return '漫画生成失败，请稍后重试';
     }
   }
-  
-  /**
-   * 仅生成漫画脚本（不生成图片）- 用于预览
-   */
+
   async generateScriptOnly(report: Partial<AnalysisReport>): Promise<ComicScript | null> {
-    const panelRange = determinePanelCount(report);
-    return this.generateComicScript(report, panelRange.max);
+    const character = characterService.getDefaultCharacter();
+    return this.generateEnhancedComicScript(report, 8, character);
+  }
+
+  // ================================================================
+  // 新版高质量JSON提示词方法 (参考公众号案例的Nano Banana格式)
+  // ================================================================
+
+  /**
+   * 生成高质量信息图JSON提示词
+   * 参考公众号文章中的Gemini高质量提示词结构
+   */
+  private buildNanoBananaPrompt(
+    panel: ComicScript['panels'][0],
+    character: IPCharacter,
+    companyName: string,
+    panelIndex: number
+  ): string {
+    // 定义8个面板的信息图类型映射
+    const panelTypeMap: Record<number, string> = {
+      0: 'INTRODUCTION',      // 公司介绍
+      1: 'DATA_ANALYSIS',     // 盈利能力
+      2: 'COMPARISON',        // 资产负债
+      3: 'FLOW_DIAGRAM',      // 现金流
+      4: 'EVALUATION',        // 盈利质量
+      5: 'RISK_ASSESSMENT',   // 风险评估
+      6: 'MOAT_ANALYSIS',     // 护城河
+      7: 'CONCLUSION',        // 投资结论
+    };
+
+    // 定义每个面板的标题和副标题
+    const panelTitles: Record<number, { title: string; subtitle: string }> = {
+      0: { title: `${companyName}`, subtitle: '公司基本面概览' },
+      1: { title: '盈利能力分析', subtitle: '营收与利润趋势' },
+      2: { title: '资产负债健康度', subtitle: '财务结构评估' },
+      3: { title: '现金流状况', subtitle: '资金流动性分析' },
+      4: { title: '盈利质量评估', subtitle: '利润含金量检测' },
+      5: { title: '风险因素识别', subtitle: '潜在风险预警' },
+      6: { title: '竞争护城河', subtitle: '核心竞争优势' },
+      7: { title: '投资结论', subtitle: '综合评估建议' },
+    };
+
+    // 使用共享的面板模板配置
+    const template = getPanelTemplate(panelIndex);
+    const colorScheme = template.colorScheme;
+
+    // 定义心情映射到mood
+    const moodMap: Record<string, string> = {
+      '积极': 'positive',
+      '谨慎': 'cautious',
+      '紧张': 'tense',
+      '中性': 'neutral',
+    };
+
+    const panelType = panelTypeMap[panelIndex] || 'DATA_ANALYSIS';
+    const titles = panelTitles[panelIndex] || { title: panel.sectionTitle || '', subtitle: '' };
+    const mood = moodMap[panel.mood || '中性'] || 'neutral';
+
+    // 构建4个元素（来自subPanels）
+    const elements = (panel.subPanels || []).slice(0, 4).map((sub, idx) => ({
+      position: idx + 1,
+      label: sub.title || `数据点${idx + 1}`,
+      content: sub.content || '',
+      icon: this.getIconSuggestion(sub.title || '', panelIndex),
+      highlight: sub.highlight || '',
+      mood: sub.highlight ? 'emphasized' : 'neutral',
+      size: idx === 0 ? 'large' : 'medium',
+    }));
+
+    // 构建JSON提示词结构
+    const jsonPrompt = {
+      infographic_type: panelType,
+      title: titles.title,
+      subtitle: titles.subtitle,
+      cultural_context: 'chinese_modern',
+      era: 'Contemporary Finance',
+      layout: {
+        direction: 'TOP_TO_BOTTOM',
+        sections: 4,
+        grid: '2x2',
+        character_position: 'bottom_right',
+      },
+      background_scene: this.getBackgroundScene(panelIndex, companyName),
+      main_character: {
+        name: character.name,
+        style: character.style || 'chibi cartoon',
+        appearance: character.appearance || `Cute ${character.name} character`,
+        pose: this.getCharacterPose(panelIndex),
+        expression: this.getCharacterExpression(mood),
+        speech_bubble: panel.dialogue || '',
+      },
+      elements: elements,
+      color_scheme: colorScheme,
+      language_requirement: 'ALL text labels in Simplified Chinese',
+      text_overlay: {
+        content: titles.title,
+        language: 'Chinese',
+        style: 'Bold modern font',
+        text_rules: 'Clear rendering, high contrast, readable at small sizes',
+      },
+      data_visualization: {
+        type: this.getVisualizationType(panelIndex),
+        show_numbers: true,
+        highlight_key_metrics: true,
+      },
+      mood_atmosphere: {
+        overall: mood,
+        visual_metaphor: panel.visualMetaphor || '',
+        scene_context: panel.scene || '',
+      },
+      style_requirements: {
+        quality: '4K digital illustration',
+        aesthetic: 'Clean modern infographic with cute character',
+        visual_hierarchy: 'Clear size and color contrast',
+        corners: 'Rounded, soft feel',
+        background: 'Soft pastel gradient',
+      },
+      negative_prompt: `blurry text, incorrect characters, misspelled words, low quality, distorted faces, extra limbs, text errors${template.avoidElements ? ', ' + template.avoidElements.join(', ') : ''}`,
+      safety: {
+        content_rating: 'G',
+        avoid: `violence, inappropriate content, misleading financial advice${template.avoidElements ? ', ' + template.avoidElements.join(', ') : ''}`,
+      },
+      panel_specific: {
+        visual_elements: template.visualElements,
+        layout_hints: template.layoutHints,
+        icon_style: template.iconStyle,
+        emphasis_style: template.emphasisStyle,
+        background_theme: template.backgroundTheme,
+        character_pose: template.characterPose,
+      },
+      format_requirements: {
+        aspect_ratio: '1:1',
+        resolution: '1024x1024',
+        file_format: 'PNG',
+      },
+      text_generation_rules: {
+        chinese_text: 'Must be correctly rendered with proper stroke order',
+        numbers: 'Use standard digits, include % symbol where appropriate',
+        alignment: 'Center-aligned titles, left-aligned content',
+      },
+    };
+
+    // 生成完整的prompt
+    return `Generate a high-quality financial infographic image based on this JSON specification:
+
+\`\`\`json
+${JSON.stringify(jsonPrompt, null, 2)}
+\`\`\`
+
+CRITICAL REQUIREMENTS:
+1. Create a visually stunning infographic poster in 1:1 square format
+2. The main title "${titles.title}" must be prominently displayed at the top
+3. Include exactly 4 information cards arranged in a 2x2 grid:
+${elements.map((e, i) => `   Card ${i + 1}: "${e.label}" - ${e.content}${e.highlight ? ` (highlight: ${e.highlight})` : ''}`).join('\n')}
+4. Include the ${character.name} character in ${character.style || 'chibi'} style at the bottom-right
+5. The character should have a speech bubble saying: "${panel.dialogue || ''}"
+6. Use ${colorScheme} color palette
+7. All Chinese text must be clearly readable and correctly rendered
+8. Professional data visualization elements where appropriate
+9. Modern, clean infographic design language
+10. 4K quality digital illustration
+
+PANEL-SPECIFIC VISUAL GUIDANCE:
+- Visual Elements: ${template.visualElements.join(', ')}
+- Layout: ${template.layoutHints}
+- Icon Style: ${template.iconStyle}
+- Background: ${template.backgroundTheme}
+- Character Pose: ${template.characterPose}
+${template.safetyConstraints ? `\n${template.safetyConstraints}` : ''}
+${template.avoidElements ? `\nAVOID these elements: ${template.avoidElements.join(', ')}` : ''}
+
+Generate the image now.`;
+  }
+
+  /**
+   * 获取图标建议
+   */
+  private getIconSuggestion(label: string, panelIndex: number): string {
+    const iconMap: Record<string, string> = {
+      '营收增长': 'trending_up_chart',
+      '毛利率': 'pie_chart_percentage',
+      '净利率': 'money_bag',
+      '净利增长': 'growth_arrow',
+      '资产负债率': 'balance_scale',
+      '流动比率': 'water_flow',
+      '资产质量': 'diamond_quality',
+      '流动性': 'cash_flow_icon',
+      '经营现金流': 'business_cash',
+      '自由现金流': 'free_cash',
+      '现金转换率': 'convert_arrows',
+      '盈利可持续性': 'sustainability_leaf',
+      '综合风险': 'warning_shield',
+      '护城河': 'fortress_wall',
+      '评分': 'star_rating',
+      '建议': 'recommendation_badge',
+      '公司全称': 'company_building',
+      '所属行业': 'industry_icon',
+      '报告期间': 'calendar_report',
+    };
+
+    // 尝试匹配
+    for (const [key, icon] of Object.entries(iconMap)) {
+      if (label.includes(key)) return icon;
+    }
+
+    // 默认图标根据面板类型
+    const defaultIcons: Record<number, string> = {
+      0: 'info_card',
+      1: 'profit_chart',
+      2: 'balance_icon',
+      3: 'cash_flow',
+      4: 'quality_badge',
+      5: 'risk_alert',
+      6: 'shield_moat',
+      7: 'conclusion_stamp',
+    };
+
+    return defaultIcons[panelIndex] || 'data_point';
+  }
+
+  /**
+   * 获取背景场景描述
+   */
+  private getBackgroundScene(panelIndex: number, companyName: string): string {
+    const scenes: Record<number, string> = {
+      0: `Modern corporate office setting with ${companyName} logo elements, professional and welcoming atmosphere`,
+      1: `Growth chart rising background with green accents, financial district skyline silhouette`,
+      2: `Split screen showing assets and liabilities, architectural balance elements, blue tones`,
+      3: `Flowing water or currency stream visual, representing cash movement, teal gradient`,
+      4: `Quality inspection environment, gold coins and diamond elements, premium feel`,
+      5: `Weather map with storm clouds and clear sky contrast, risk visualization`,
+      6: `Castle fortress walls with protective moat, golden hour lighting`,
+      7: `Summit achievement scene, investment success visualization, gradient from dark to bright`,
+    };
+    return scenes[panelIndex] || 'Abstract financial data visualization background';
+  }
+
+  /**
+   * 获取角色姿势
+   */
+  private getCharacterPose(panelIndex: number): string {
+    const poses: Record<number, string> = {
+      0: 'welcoming gesture, arms open',
+      1: 'pointing at chart, excited',
+      2: 'thoughtful pose, hand on chin',
+      3: 'counting money gesture',
+      4: 'inspecting with magnifying glass',
+      5: 'protective stance, alert',
+      6: 'confident pose, arms crossed',
+      7: 'thumbs up, celebratory',
+    };
+    return poses[panelIndex] || 'presenting information';
+  }
+
+  /**
+   * 获取角色表情
+   */
+  private getCharacterExpression(mood: string): string {
+    const expressions: Record<string, string> = {
+      'positive': 'happy, smiling, confident',
+      'cautious': 'thoughtful, slightly concerned, analytical',
+      'tense': 'worried, alert, serious',
+      'neutral': 'professional, calm, informative',
+    };
+    return expressions[mood] || 'friendly and informative';
+  }
+
+  /**
+   * 获取数据可视化类型
+   */
+  private getVisualizationType(panelIndex: number): string {
+    const types: Record<number, string> = {
+      0: 'company_profile_card',
+      1: 'bar_chart_with_trend_line',
+      2: 'comparison_horizontal_bars',
+      3: 'flow_sankey_diagram',
+      4: 'gauge_meter_quality',
+      5: 'risk_radar_chart',
+      6: 'strength_pentagon',
+      7: 'summary_scorecard',
+    };
+    return types[panelIndex] || 'data_cards';
+  }
+
+  /**
+   * 使用高质量JSON提示词生成漫画
+   * 这是一个实验性方法，可以通过配置启用
+   */
+  async generateComicWithNanoBanana(
+    report: Partial<AnalysisReport>,
+    config: ComicGenerationConfig & { useNanoBanana?: boolean }
+  ): Promise<ComicGenerationResult> {
+    console.log('[Comic] Starting Nano Banana style generation...');
+    
+    const companyName = report.companyName || '未知公司';
+    
+    // 获取角色
+    let character: IPCharacter;
+    if (config.customCharacter) {
+      character = config.customCharacter;
+    } else if (config.characterSetId && config.mainCharacterId) {
+      character = characterService.getCharacter(config.characterSetId, config.mainCharacterId)
+        || characterService.getDefaultCharacter();
+    } else {
+      character = characterService.getDefaultCharacter();
+    }
+
+    const targetPanels = 8;
+    
+    // 生成增强脚本
+    const script = await this.generateEnhancedComicScript(report, targetPanels, character);
+    
+    if (!script || !script.panels || script.panels.length === 0) {
+      return { success: false, error: '生成漫画脚本失败' };
+    }
+
+    console.log(`[Comic] Script generated with ${script.panels.length} panels, using Nano Banana prompts...`);
+
+    // 使用Nano Banana格式生成图片
+    const panels: ComicPanel[] = [];
+    const batchSize = 4;
+    
+    for (let i = 0; i < script.panels.length; i += batchSize) {
+      const batch = script.panels.slice(i, Math.min(i + batchSize, script.panels.length));
+      console.log(`[Comic] Processing batch ${Math.floor(i/batchSize) + 1}, panels ${i + 1}-${i + batch.length}...`);
+      
+      const batchPromises = batch.map(async (scriptPanel, batchIndex) => {
+        const panelIndex = i + batchIndex;
+        
+        // 使用新的Nano Banana提示词格式
+        const prompt = this.buildNanoBananaPrompt(scriptPanel, character, companyName, panelIndex);
+        
+        const imageUrl = await this.generateImageWithGemini(prompt, panelIndex);
+        
+        return {
+          imageUrl,
+          caption: scriptPanel.caption,
+          dialogue: scriptPanel.dialogue,
+          scene: scriptPanel.scene,
+          visualMetaphor: scriptPanel.visualMetaphor,
+          mood: scriptPanel.mood,
+          order: panelIndex,
+          sectionTitle: scriptPanel.sectionTitle,
+          subPanels: scriptPanel.subPanels,
+        };
+      });
+      
+      const batchResults = await Promise.all(batchPromises);
+      panels.push(...batchResults);
+      
+      if (i + batchSize < script.panels.length) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+
+    panels.sort((a, b) => (a.order || 0) - (b.order || 0));
+
+    const comicData: ComicData = {
+      title: script.title,
+      panels,
+      summary: script.investmentMessage || '',
+      style: config.style || 'infographic',
+      mainCharacter: character.name,
+      financialHighlights: script.financialHighlights,
+    };
+
+    let scrollHtml: string | undefined;
+    if (config.outputFormat === 'vertical-scroll') {
+      scrollHtml = this.generateScrollComicHtml(comicData, companyName);
+    }
+
+    console.log(`[Comic] Nano Banana generation complete! ${panels.length} panels created.`);
+
+    return {
+      success: true,
+      comic: comicData,
+      script,
+      scrollHtml,
+    };
+  }
+
+  // ================================================================
+  // Comic Prompt Builder 模式 - 参考 prompt.aigc.green 网站的JSON结构
+  // 使用专业级摄影/设计参数生成更高质量的信息图表
+  // ================================================================
+
+  /**
+   * 构建 Comic Prompt Builder 风格的JSON提示词
+   * 参考 https://prompt.aigc.green/ 的结构
+   */
+  private buildPromptBuilderJSON(
+    panel: ComicScript['panels'][0],
+    character: IPCharacter,
+    companyName: string,
+    panelIndex: number
+  ): string {
+    // 定义8个面板的风格和主题映射
+    const panelStyles: Record<number, { style: string; colorPalette: string[]; lighting: string; mood: string }> = {
+      0: { 
+        style: 'corporate-introduction', 
+        colorPalette: ['navy blue', 'gold accent', 'warm white'],
+        lighting: 'soft key light with warm fill, subtle rim light',
+        mood: 'professional, welcoming, confident'
+      },
+      1: { 
+        style: 'data-visualization-growth', 
+        colorPalette: ['emerald green', 'lime accent', 'dark slate'],
+        lighting: 'bright natural light, optimistic golden hour tones',
+        mood: 'energetic, growth-oriented, analytical'
+      },
+      2: { 
+        style: 'balance-sheet-comparison', 
+        colorPalette: ['ocean blue', 'coral orange', 'neutral gray'],
+        lighting: 'balanced studio lighting, soft shadows',
+        mood: 'thoughtful, balanced, stable'
+      },
+      3: { 
+        style: 'cash-flow-dynamic', 
+        colorPalette: ['teal', 'cyan', 'deep blue'],
+        lighting: 'flowing light effects, water-like reflections',
+        mood: 'fluid, continuous, abundant'
+      },
+      4: { 
+        style: 'quality-assessment', 
+        colorPalette: ['royal purple', 'gold', 'pearl white'],
+        lighting: 'premium studio lighting, diamond-like sparkle',
+        mood: 'premium, quality-focused, scrutinizing'
+      },
+      5: { 
+        style: 'risk-warning', 
+        colorPalette: ['warning red', 'cautionary amber', 'storm gray'],
+        lighting: 'dramatic contrast lighting, alert tones',
+        mood: 'alert, cautious, protective'
+      },
+      6: { 
+        style: 'fortress-moat', 
+        colorPalette: ['golden yellow', 'bronze', 'stone gray'],
+        lighting: 'epic golden hour, fortress-like solidity',
+        mood: 'strong, defended, unassailable'
+      },
+      7: { 
+        style: 'conclusion-verdict', 
+        colorPalette: ['success green', 'confidence gold', 'professional navy'],
+        lighting: 'triumphant spotlight with soft fill',
+        mood: 'conclusive, confident, actionable'
+      },
+    };
+
+    const panelTitles: Record<number, { title: string; subtitle: string }> = {
+      0: { title: `${companyName}`, subtitle: '公司身份证' },
+      1: { title: '赚钱能力', subtitle: '盈利能力分析' },
+      2: { title: '家底厚度', subtitle: '资产负债健康度' },
+      3: { title: '现金流量', subtitle: '资金流动性评估' },
+      4: { title: '利润质量', subtitle: '盈利含金量检验' },
+      5: { title: '风险预警', subtitle: '潜在风险因素' },
+      6: { title: '护城河', subtitle: '竞争优势壁垒' },
+      7: { title: '投资结论', subtitle: '综合评估建议' },
+    };
+
+    const styleConfig = panelStyles[panelIndex] || panelStyles[0];
+    const titles = panelTitles[panelIndex] || { title: panel.sectionTitle || '', subtitle: '' };
+
+    // 构建4个数据卡片
+    const dataCards = (panel.subPanels || []).slice(0, 4).map((sub, idx) => ({
+      position: idx + 1,
+      label: sub.title || `数据${idx + 1}`,
+      value: sub.content || '',
+      highlight: sub.highlight || '',
+      icon_suggestion: sub.icon || this.getIconSuggestion(sub.title || '', panelIndex),
+      emphasis: idx === 0 ? 'primary' : 'secondary',
+    }));
+
+    // 构建精简的 Prompt Builder JSON 结构（参考 prompt.aigc.green 的核心字段）
+    const promptBuilderJSON = {
+      // 风格标签（参考 prompt.aigc.green）
+      label: `financial-panel-${panelIndex + 1}-${styleConfig.style}`,
+      tags: ['financial-infographic', 'magazine-cover', '4K-quality'],
+      
+      // 风格定义（核心）
+      Style: 'Clean modern infographic poster, magazine editorial quality',
+      
+      // 主体角色（简化）
+      Subject: `${character.name} mascot in ${character.style || 'chibi'} style, expressive, bottom-right corner`,
+      
+      // 布局（简化为字符串）
+      Arrangement: `Square 1:1 poster: Title "${titles.title}" at top, 2x2 data grid in center, ${character.name} character bottom-right with speech bubble`,
+      
+      // 背景
+      Background: this.getBackgroundScene(panelIndex, companyName),
+      
+      // 4个数据卡片（核心内容）
+      DataCards: dataCards.map(c => `${c.label}: ${c.value}`),
+      
+      // 配色
+      ColorPalette: styleConfig.colorPalette.join(', '),
+      
+      // 输出风格
+      OutputStyle: `${styleConfig.mood}, professional data visualization`,
+      
+      // 角色对话
+      Dialogue: panel.dialogue || '',
+      
+      // 负面提示
+      NegativePrompt: 'blurry text, misspelled words, distorted faces, low quality'
+    };
+
+    // 生成精简但明确的提示词（参考 Nano Banana 的成功格式）
+    return `Generate a high-quality financial infographic image.
+
+\`\`\`json
+${JSON.stringify(promptBuilderJSON, null, 2)}
+\`\`\`
+
+CRITICAL REQUIREMENTS:
+1. Create a 1:1 square infographic poster
+2. TITLE: "${titles.title}" prominently at top, subtitle "${titles.subtitle}" below
+3. DATA CARDS (2x2 grid, 4 cards):
+${dataCards.map((card, i) => `   ${i + 1}. ${card.label}: ${card.value}${card.highlight ? ` [KEY: ${card.highlight}]` : ''}`).join('\n')}
+4. CHARACTER: ${character.name} in ${character.style || 'chibi'} style at bottom-right
+5. SPEECH BUBBLE: "${panel.dialogue || ''}"
+6. COLOR SCHEME: ${styleConfig.colorPalette.join(', ')}
+7. MOOD: ${styleConfig.mood}
+8. All Chinese text must be clearly readable and correctly rendered
+9. 4K quality digital illustration
+10. Clean, modern magazine-style layout
+
+Generate the image now.`;
+  }
+
+  /**
+   * 使用 Comic Prompt Builder 模式生成漫画
+   * 参考 prompt.aigc.green 网站的专业JSON结构
+   */
+  async generateComicWithPromptBuilder(
+    report: Partial<AnalysisReport>,
+    config: ComicGenerationConfig & { usePromptBuilder?: boolean }
+  ): Promise<ComicGenerationResult> {
+    console.log('[Comic] Starting Comic Prompt Builder style generation...');
+    
+    const companyName = report.companyName || '未知公司';
+    
+    // 获取角色
+    let character: IPCharacter;
+    if (config.customCharacter) {
+      character = config.customCharacter;
+    } else if (config.characterSetId && config.mainCharacterId) {
+      character = characterService.getCharacter(config.characterSetId, config.mainCharacterId)
+        || characterService.getDefaultCharacter();
+    } else {
+      character = characterService.getDefaultCharacter();
+    }
+
+    const targetPanels = 8;
+    
+    // 生成增强脚本（复用已有的高质量脚本生成）
+    const script = await this.generateEnhancedComicScript(report, targetPanels, character);
+    
+    if (!script || !script.panels || script.panels.length === 0) {
+      return { success: false, error: '生成漫画脚本失败' };
+    }
+
+    console.log(`[Comic] Script generated with ${script.panels.length} panels, using Prompt Builder format...`);
+
+    // 使用 Prompt Builder 格式生成图片
+    const panels: ComicPanel[] = [];
+    const batchSize = 4;
+    
+    for (let i = 0; i < script.panels.length; i += batchSize) {
+      const batch = script.panels.slice(i, Math.min(i + batchSize, script.panels.length));
+      console.log(`[Comic] Processing batch ${Math.floor(i/batchSize) + 1}, panels ${i + 1}-${i + batch.length}...`);
+      
+      const batchPromises = batch.map(async (scriptPanel, batchIndex) => {
+        const panelIndex = i + batchIndex;
+        
+        // 使用 Prompt Builder JSON 格式
+        const prompt = this.buildPromptBuilderJSON(scriptPanel, character, companyName, panelIndex);
+        
+        const imageUrl = await this.generateImageWithGemini(prompt, panelIndex);
+        
+        return {
+          imageUrl,
+          caption: scriptPanel.caption,
+          dialogue: scriptPanel.dialogue,
+          scene: scriptPanel.scene,
+          visualMetaphor: scriptPanel.visualMetaphor,
+          mood: scriptPanel.mood,
+          order: panelIndex,
+          sectionTitle: scriptPanel.sectionTitle,
+          subPanels: scriptPanel.subPanels,
+        };
+      });
+      
+      const batchResults = await Promise.all(batchPromises);
+      panels.push(...batchResults);
+      
+      if (i + batchSize < script.panels.length) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+
+    panels.sort((a, b) => (a.order || 0) - (b.order || 0));
+
+    const comicData: ComicData = {
+      title: script.title,
+      panels,
+      summary: script.investmentMessage || '',
+      style: config.style || 'prompt-builder',
+      mainCharacter: character.name,
+      financialHighlights: script.financialHighlights,
+    };
+
+    let scrollHtml: string | undefined;
+    if (config.outputFormat === 'vertical-scroll') {
+      scrollHtml = this.generateScrollComicHtml(comicData, companyName);
+    }
+
+    console.log(`[Comic] Prompt Builder generation complete! ${panels.length} panels created.`);
+
+    return {
+      success: true,
+      comic: comicData,
+      script,
+      scrollHtml,
+    };
   }
 }
 

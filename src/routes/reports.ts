@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { createReportsService } from '../services/reports';
-import { createComicService, type ComicGenerationConfig } from '../services/comic';
+import { createComicService, type ComicGenerationConfig, ComicService } from '../services/comic';
 import { generatePrintableReport, type PDFReportOptions } from '../services/pdf';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import type { Bindings, AnalysisReport } from '../types';
@@ -340,10 +340,22 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
     // 输出格式
     config.outputFormat = body.outputFormat || 'grid';
     
-    console.log(`[Comic API] Generating comic for ${report.company_name}`);
-    console.log(`[Comic API] Config: characterSet=${config.characterSetId}, character=${config.mainCharacterId}, format=${config.outputFormat}`);
+    // 高质量模式选择
+    const useNanoBanana = body.useNanoBanana === true;
+    const usePromptBuilder = body.usePromptBuilder === true;
     
-    const comicResult = await comicService.generateComic(reportData, config);
+    console.log(`[Comic API] Generating comic for ${report.company_name}`);
+    console.log(`[Comic API] Config: characterSet=${config.characterSetId}, character=${config.mainCharacterId}, format=${config.outputFormat}, nanoBanana=${useNanoBanana}, promptBuilder=${usePromptBuilder}`);
+    
+    // 根据模式选择生成方法（优先级：PromptBuilder > NanoBanana > 默认）
+    let comicResult;
+    if (usePromptBuilder) {
+      comicResult = await comicService.generateComicWithPromptBuilder(reportData, { ...config, usePromptBuilder: true } as ComicGenerationConfig & { usePromptBuilder?: boolean });
+    } else if (useNanoBanana) {
+      comicResult = await comicService.generateComicWithNanoBanana(reportData, { ...config, useNanoBanana: true } as ComicGenerationConfig & { useNanoBanana?: boolean });
+    } else {
+      comicResult = await comicService.generateComic(reportData, config);
+    }
     
     if (!comicResult.success || !comicResult.comic) {
       await reportsService.updateComicStatus(reportId, 'failed');
@@ -425,6 +437,28 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       })
     );
     
+    // 统计失败面板信息
+    const failedPanels = panelsWithImages.filter(p => 
+      p.imageUrl && (p.imageUrl.startsWith('placeholder://error/') || p.imageUrl.includes('placeholder.com'))
+    );
+    const failedPanelIndices = failedPanels.map((_, idx) => {
+      const panel = panelsWithImages.find(p => p === _);
+      return panelsWithImages.indexOf(panel!);
+    });
+    
+    // 解析失败原因
+    const failureDetails = failedPanels.map(panel => {
+      if (panel.imageUrl && panel.imageUrl.startsWith('placeholder://error/')) {
+        const errorInfo = ComicService.parseErrorImage(panel.imageUrl);
+        return errorInfo ? {
+          panelIndex: errorInfo.panelIndex,
+          errorType: errorInfo.errorType,
+          friendlyMessage: ComicService.getFriendlyErrorMessage(errorInfo.errorType as 'api_error' | 'safety_filter' | 'no_image' | 'timeout' | 'unknown'),
+        } : null;
+      }
+      return null;
+    }).filter(Boolean);
+    
     // 构建响应数据
     const responseData: {
       success: boolean;
@@ -439,6 +473,12 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
         mainCharacter?: { name: string; description: string; personality: string };
       };
       scrollHtml?: string;
+      generationStats?: {
+        totalPanels: number;
+        successPanels: number;
+        failedPanels: number;
+        failureDetails: typeof failureDetails;
+      };
     } = {
       success: true,
       comic: {
@@ -450,6 +490,12 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
         characterSetId: config.characterSetId || 'nezha-movie',
         mainCharacterId: config.mainCharacterId || 'nezha',
         mainCharacter: comicResult.comic.mainCharacter,
+      },
+      generationStats: {
+        totalPanels: panelsWithImages.length,
+        successPanels: panelsWithImages.length - failedPanels.length,
+        failedPanels: failedPanels.length,
+        failureDetails,
       },
     };
     

@@ -158,6 +158,41 @@ export class VectorEngineService {
   }
 
   /**
+   * 生成JSON格式的财报分析
+   * 使用特殊提示确保AI返回纯JSON格式
+   */
+  async analyzeFinancialReportJson(
+    systemPrompt: string,
+    userPrompt: string,
+    options: ChatOptions = {}
+  ): Promise<string> {
+    // 在系统提示中强调 JSON 输出
+    const jsonSystemPrompt = `${systemPrompt}
+
+【输出格式强制要求】
+你的回复必须且只能是一个有效的JSON对象：
+1. 以 { 开头，以 } 结尾
+2. 不要包含任何markdown标记（如 \`\`\`json）
+3. 不要输出任何解释性文字、标题、分隔符
+4. 确保所有字符串值正确转义
+5. 不要在JSON前后添加任何内容`;
+
+    const messages: Message[] = [
+      { role: 'system', content: jsonSystemPrompt },
+      { role: 'user', content: userPrompt + '\n\n请直接输出JSON，不要任何其他内容：' },
+    ];
+
+    const response = await this.chat(messages, {
+      model: MODELS.ANALYSIS,
+      temperature: 0.2, // 更低温度确保格式稳定
+      maxTokens: 16384,
+      ...options,
+    });
+
+    return response.choices[0]?.message?.content || '';
+  }
+
+  /**
    * 生成漫画脚本
    */
   async generateComicScript(analysisData: string, systemPrompt: string): Promise<string> {
