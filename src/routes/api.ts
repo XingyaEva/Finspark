@@ -1092,8 +1092,10 @@ api.get('/stock/hot', async (c) => {
 
 // ============ 趋势解读 API ============
 // 按需生成/获取趋势解读（用于旧缓存报告补充解读）
+// 支持 ?refresh=true 参数强制重新生成
 api.get('/analyze/trend-interpretation/:code', async (c) => {
   const companyCode = c.req.param('code');
+  const forceRefresh = c.req.query('refresh') === 'true';
   
   if (!companyCode) {
     return c.json({ success: false, error: '请提供股票代码' }, 400);
@@ -1132,9 +1134,9 @@ api.get('/analyze/trend-interpretation/:code', async (c) => {
     });
     const latestPeriod = periods.sort().reverse()[0] || '';
     
-    // 检查缓存
+    // 检查缓存（除非强制刷新）
     const cacheKey = `trend_interpretation:${companyCode}:${latestPeriod}`;
-    if (cache) {
+    if (cache && !forceRefresh) {
       try {
         const cached = await cache.get(cacheKey, 'json');
         if (cached) {
@@ -1226,6 +1228,7 @@ ${JSON.stringify(mergedData, null, 2)}
     
     // 解析结果
     console.log('[TrendInterpretation API] AI 原始返回长度:', result?.length || 0);
+    console.log('[TrendInterpretation API] AI 原始返回内容预览:', result?.substring(0, 300));
     
     let interpretations;
     try {
@@ -1250,6 +1253,14 @@ ${JSON.stringify(mergedData, null, 2)}
     if (!interpretations) {
       console.error('[TrendInterpretation API] 解析失败，返回空数据');
       interpretations = {};
+    }
+    
+    // 标准化数据结构：处理 AI 可能返回的不同格式
+    // 格式1: { trend_analysis: { netProfit: {...}, ... } } => 提取 trend_analysis
+    // 格式2: { netProfit: {...}, ... } => 直接使用
+    if (interpretations.trend_analysis && typeof interpretations.trend_analysis === 'object') {
+      console.log('[TrendInterpretation API] 检测到 trend_analysis 嵌套结构，提取内部数据');
+      interpretations = interpretations.trend_analysis;
     }
     
     console.log('[TrendInterpretation API] 解析完成，指标数量:', Object.keys(interpretations).length);

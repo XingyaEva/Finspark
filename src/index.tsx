@@ -2000,6 +2000,29 @@ app.get('/analysis', (c) => {
             console.log('[BusinessModel] Raw data:', JSON.stringify(businessModel).substring(0, 500));
             console.log('[BusinessModel] Has data:', Object.keys(businessModel).length > 0);
             
+            // 安全地将对象转换为可显示的字符串（避免 [object Object]）
+            const toStr = (val) => {
+                if (val === null || val === undefined) return null;
+                if (typeof val === 'string') return val;
+                if (typeof val === 'number') return String(val);
+                if (typeof val === 'object') {
+                    // 优先提取常见的文本属性
+                    if (val.level) return val.level;
+                    if (val.summary) return val.summary;
+                    if (val.description) return val.description;
+                    if (val.name) return val.name;
+                    if (val.type) return val.type;
+                    if (val.value) return val.value;
+                    if (Array.isArray(val)) return val.filter(v => typeof v === 'string').join('、') || null;
+                    // 找第一个字符串值
+                    for (const v of Object.values(val)) {
+                        if (typeof v === 'string' && v.length > 2 && v.length < 200) return v;
+                    }
+                    return null;
+                }
+                return null;
+            };
+            
             // 适配新旧数据结构
             const coreModel = businessModel.coreModel || {};
             const competitiveAdvantage = businessModel.competitiveAdvantage || {};
@@ -2058,12 +2081,15 @@ app.get('/analysis', (c) => {
                 \${primaryMoat.description ? \`<p class="text-gray-400 text-xs line-clamp-3">\${primaryMoat.description.substring(0, 120)}...</p>\` : ''}
             \`;
             
-            // 商业模式内容 - 适配新结构
+            // 商业模式内容 - 适配新结构（使用 toStr 防止 [object Object]）
             const businessModelContent = document.getElementById('businessModelContent');
             const valueProposition = model.valueProposition || {};
             const revenueModel = model.revenueModel || {};
-            const modelType = coreModel.type || summary.modelType || revenueModel.type || '--';
-            const pricingPower = competitiveAdvantage.pricingPower || revenueModel.pricingPower || '--';
+            const modelType = toStr(coreModel.type) || toStr(coreModel.businessType) || toStr(summary.modelType) || toStr(revenueModel.type) || '--';
+            const pricingPower = toStr(competitiveAdvantage.pricingPower) || toStr(revenueModel.pricingPower) || '--';
+            const scalability = toStr(sustainability.level) || toStr(model.scalability?.level) || toStr(coreModel.scalability) || '--';
+            const synergy = toStr(competitiveAdvantage.synergy) || toStr(competitiveAdvantage.description);
+            const valuePropCore = toStr(valueProposition.core) || toStr(coreModel.businessModelFeatures);
             businessModelContent.innerHTML = \`
                 <div class="mb-2">
                     <span class="text-blue-300 font-semibold">\${modelType}</span>
@@ -2073,10 +2099,10 @@ app.get('/analysis', (c) => {
                     <span class="text-blue-300">\${pricingPower}</span>
                     <span class="mx-2">|</span>
                     <span>可扩展: </span>
-                    <span class="text-blue-300">\${sustainability.level || model.scalability?.level || '--'}</span>
+                    <span class="text-blue-300">\${scalability}</span>
                 </div>
-                \${competitiveAdvantage.synergy ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${competitiveAdvantage.synergy.substring(0, 80)}...」</p>\` : ''}
-                \${valueProposition.core ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${valueProposition.core}」</p>\` : ''}
+                \${synergy ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${synergy.substring(0, 80)}\${synergy.length > 80 ? '...' : ''}」</p>\` : ''}
+                \${valuePropCore ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${valuePropCore.substring(0, 100)}\${valuePropCore.length > 100 ? '...' : ''}」</p>\` : ''}
             \`;
             
             // 企业文化内容 - 适配新结构
@@ -2824,6 +2850,90 @@ app.get('/analysis', (c) => {
             const normalized = {};
             const metricKeys = ['netProfit', 'revenue', 'operatingProfit', 'eps', 'grossMargin', 'netMargin', 'roe', 'debtRatio'];
             
+            console.log('[normalizeInterpretationData] 输入数据结构:', Object.keys(data || {}));
+            
+            // === 兼容旧格式缓存: { trend_analysis: { netProfit: { trend, description }, ... } } ===
+            if (data && data.trend_analysis && typeof data.trend_analysis === 'object') {
+                console.log('[normalizeInterpretationData] 检测到旧格式 trend_analysis，进行转换');
+                const trendAnalysis = data.trend_analysis;
+                
+                metricKeys.forEach(key => {
+                    const raw = trendAnalysis[key];
+                    if (!raw) {
+                        normalized[key] = null;
+                        return;
+                    }
+                    
+                    const description = raw.description || raw.trend || '';
+                    const trendText = raw.trend || '';
+                    
+                    // 从描述中智能提取数值
+                    let latestValue = '--';
+                    let yoyChange = '--';
+                    let yoyDirection = 'flat';
+                    
+                    // 提取最新数值 (如 "646.3亿元" 或 "52%-55%" 或 "26.4%")
+                    const valueMatch = description.match(/([0-9]{1,4}(?:\.[0-9]{1,2})?)\s*(亿元|亿|%|元)/);
+                    if (valueMatch) {
+                        latestValue = valueMatch[1] + valueMatch[2];
+                    }
+                    
+                    // 提取同比变化
+                    const yoyMatch = description.match(/同比[增长下降变化为]*\s*([-+]?[0-9]{1,3}(?:\.[0-9]{1,2})?)\s*%/);
+                    if (yoyMatch) {
+                        const yoyVal = parseFloat(yoyMatch[1]);
+                        yoyChange = (yoyVal >= 0 ? '+' : '') + yoyVal.toFixed(2) + '%';
+                        yoyDirection = yoyVal > 0.5 ? 'up' : (yoyVal < -0.5 ? 'down' : 'flat');
+                    }
+                    
+                    // 判断趋势方向
+                    let trend = 'flat';
+                    let trendLabel = '波动';
+                    const combinedText = (trendText + ' ' + description).toLowerCase();
+                    if (combinedText.includes('增长') || combinedText.includes('上升') || combinedText.includes('提升') || combinedText.includes('扩大')) {
+                        trend = 'up';
+                        trendLabel = '上升';
+                    } else if (combinedText.includes('下降') || combinedText.includes('下滑') || combinedText.includes('放缓') || combinedText.includes('下行')) {
+                        trend = 'down';
+                        trendLabel = '下降';
+                    } else if (combinedText.includes('稳定') || combinedText.includes('持平') || combinedText.includes('平稳') || combinedText.includes('维持')) {
+                        trend = 'flat';
+                        trendLabel = '持平';
+                    }
+                    
+                    // 智能提取关注点
+                    let concerns = '';
+                    const riskMatch = description.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|值得注意|需要关注)[^。]*。/g);
+                    if (riskMatch && riskMatch.length > 0) {
+                        concerns = riskMatch.slice(0, 2).join(' ');
+                    } else {
+                        // 提取最后一句作为总结
+                        const sentences = description.split(/[。！？]/).filter(s => s.trim().length > 10);
+                        if (sentences.length >= 1) {
+                            concerns = sentences.slice(-1)[0] + '。';
+                        } else {
+                            concerns = '建议持续跟踪该指标变化趋势。';
+                        }
+                    }
+                    
+                    normalized[key] = {
+                        latestValue: latestValue,
+                        latestPeriod: '--',
+                        yoyChange: yoyChange,
+                        yoyDirection: yoyDirection,
+                        trend: trend,
+                        trendLabel: trendLabel,
+                        trendPeriods: trendText,
+                        peakInfo: '',
+                        insight: description || '暂无深度洞察',
+                        concerns: concerns
+                    };
+                });
+                
+                console.log('[normalizeInterpretationData] 旧格式转换完成，指标数:', Object.keys(normalized).length);
+                return normalized;
+            }
+            
             // 如果数据是 { rawResult: "..." } 格式，尝试从文本中提取各指标的解读
             if (data && data.rawResult && typeof data.rawResult === 'string') {
                 const rawText = data.rawResult;
@@ -3085,6 +3195,27 @@ app.get('/analysis', (c) => {
                     else trendLabel = '持平';
                 }
                 
+                // 获取洞察文本：优先级为 insight > description > trend
+                const insightText = raw.insight || raw.description || raw.trend || '';
+                
+                // 从描述中智能提取数值（如果 latestValue 未设置）
+                if (!latestValue || latestValue === '--') {
+                    const valueMatch = insightText.match(/([0-9]{1,4}(?:\.[0-9]{1,2})?)\s*(亿元|亿|%|元)/);
+                    if (valueMatch) {
+                        latestValue = valueMatch[1] + valueMatch[2];
+                    }
+                }
+                
+                // 从描述中提取同比变化（如果 yoyChange 未设置）
+                if (!yoyChange || yoyChange === '--') {
+                    const yoyMatch = insightText.match(/同比[增长下降变化为]*\s*([-+]?[0-9]{1,3}(?:\.[0-9]{1,2})?)\s*%/);
+                    if (yoyMatch) {
+                        const yoyVal = parseFloat(yoyMatch[1]);
+                        yoyChange = (yoyVal >= 0 ? '+' : '') + yoyVal.toFixed(2) + '%';
+                        yoyDirection = yoyVal > 0.5 ? 'up' : (yoyVal < -0.5 ? 'down' : 'flat');
+                    }
+                }
+                
                 normalized[key] = {
                     latestValue: latestValue || '--',
                     latestPeriod: raw.latestPeriod || raw.latest_period || raw.latest_date || '--',
@@ -3094,19 +3225,21 @@ app.get('/analysis', (c) => {
                     trendLabel: trendLabel || '持平',
                     trendPeriods: raw.trendPeriods || raw.trend_periods || '',
                     peakInfo: raw.peakInfo || raw.peak_info || '',
-                    insight: raw.insight || raw.trend || '暂无深度洞察',
+                    insight: insightText || '暂无深度洞察',
                     concerns: raw.concerns && raw.concerns !== '详见完整分析报告' ? raw.concerns : (
-                        // 如果没有关注点，从 insight 中提取
+                        // 如果没有关注点，从 insight/description 中提取
                         (() => {
-                            const insightText = raw.insight || raw.trend || '';
                             if (!insightText) return '建议持续关注该指标变化。';
-                            const riskMatch = insightText.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临)[^。]*。/g);
+                            const riskMatch = insightText.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临|抗风险|抗压)[^。]*。/g);
                             if (riskMatch && riskMatch.length > 0) {
                                 return riskMatch.slice(0, 2).join(' ');
                             }
+                            // 提取最后一两句作为关注点总结
                             const sentences = insightText.split(/[。！？]/).filter(s => s.trim().length > 10);
-                            if (sentences.length >= 1) {
-                                return sentences.slice(-1)[0] + '。';
+                            if (sentences.length >= 2) {
+                                return sentences.slice(-2).join('。') + '。';
+                            } else if (sentences.length === 1) {
+                                return sentences[0] + '。';
                             }
                             return '建议结合行业趋势综合判断。';
                         })()
@@ -4393,14 +4526,50 @@ app.get('/analysis', (c) => {
             const structure = insight.businessStructureAnalysis || {};
             let revenueBreakdown = structure.revenueBreakdown || {};
             
-            // 使用新结构数据填充 parsedData
+            // 安全地将对象转换为可显示的字符串
+            const toDisplayString = (val) => {
+                if (val === null || val === undefined) return null;
+                if (typeof val === 'string') return val;
+                if (typeof val === 'number') return String(val);
+                if (typeof val === 'object') {
+                    // 如果是对象，尝试提取有意义的内容
+                    if (val.summary) return val.summary;
+                    if (val.description) return val.description;
+                    if (val.name) return val.name;
+                    if (val.level) return val.level;
+                    if (val.type) return val.type;
+                    if (val.value) return val.value;
+                    // 如果有文本属性
+                    const textKeys = ['text', 'content', 'title', 'label'];
+                    for (const key of textKeys) {
+                        if (val[key] && typeof val[key] === 'string') return val[key];
+                    }
+                    // 对于数组，提取第一个元素或连接
+                    if (Array.isArray(val)) {
+                        if (val.length === 0) return null;
+                        return val.map(item => typeof item === 'string' ? item : (item?.name || item?.title || JSON.stringify(item))).join('、');
+                    }
+                    // 尝试找到第一个字符串值
+                    const values = Object.values(val);
+                    for (const v of values) {
+                        if (typeof v === 'string' && v.length > 5 && v.length < 200) return v;
+                    }
+                    // 最后尝试返回第一个有意义的内容
+                    const firstKey = Object.keys(val)[0];
+                    if (firstKey && typeof val[firstKey] === 'string') return val[firstKey];
+                    return null;
+                }
+                return null;
+            };
+            
+            // 使用新结构数据填充 parsedData - 所有值都用 toDisplayString 处理
             let parsedData = {
-                industryPosition: industryPosition.position || industryPosition.summary || summary.industryPosition,
-                competitiveAdvantage: keyFindings.competitiveAdvantage || keyFindings.coreBusiness || summary.competitiveAdvantage,
-                growthDriver: keyFindings.structureEvolution || keyFindings.potentialDirection || summary.growthDriver,
-                coreBusinessContribution: keyFindings.coreBusiness || keyFindings.profitability || summary.coreBusinessContribution,
-                businessTrend: keyFindings.businessDiversification || summary.businessTrend,
-                oneSentence: industryPosition.summary || keyFindings.coreBusiness || summary.oneSentence,
+                industryPosition: toDisplayString(industryPosition.position) || toDisplayString(industryPosition.summary) || toDisplayString(summary.industryPosition),
+                competitiveAdvantage: toDisplayString(keyFindings.competitiveAdvantage) || toDisplayString(keyFindings.coreBusiness) || toDisplayString(summary.competitiveAdvantage),
+                growthDriver: toDisplayString(keyFindings.structureEvolution) || toDisplayString(keyFindings.potentialDirection) || toDisplayString(summary.growthDriver),
+                coreBusinessContribution: toDisplayString(keyFindings.coreBusiness) || toDisplayString(keyFindings.profitability) || toDisplayString(summary.coreBusinessContribution),
+                businessTrend: toDisplayString(keyFindings.businessDiversification) || toDisplayString(summary.businessTrend),
+                oneSentence: toDisplayString(industryPosition.summary) || toDisplayString(keyFindings.coreBusiness) || toDisplayString(summary.oneSentence),
             };
             let parsedStructure = structure;
             
