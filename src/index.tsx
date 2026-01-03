@@ -698,9 +698,15 @@ app.get('/analysis', (c) => {
                         <h1 id="companyName" class="text-3xl font-bold gold-gradient">加载中...</h1>
                         <p id="companyCode" class="text-gray-400 mt-1"></p>
                     </div>
-                    <div id="analysisStatus" class="text-right">
-                        <div class="text-sm text-gray-400">分析状态</div>
-                        <div class="text-lg gold-text font-semibold">准备中</div>
+                    <div class="flex items-center gap-4">
+                        <div id="analysisStatus" class="text-right">
+                            <div class="text-sm text-gray-400">分析状态</div>
+                            <div class="text-lg gold-text font-semibold">准备中</div>
+                        </div>
+                        <button id="reanalyzeBtn" onclick="forceReanalyze()" class="hidden px-4 py-2 bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white rounded-lg font-semibold transition-all duration-300 shadow-lg hover:shadow-orange-500/25 flex items-center gap-2">
+                            <i class="fas fa-sync-alt"></i>
+                            <span>重新分析</span>
+                        </button>
                     </div>
                 </div>
                 
@@ -1563,6 +1569,8 @@ app.get('/analysis', (c) => {
                             currentReport = fullData.report;
                             displayResults(fullData.report);
                             document.getElementById('favoriteBtn').classList.remove('hidden');
+                            // 显示重新分析按钮，方便用户更新报告
+                            document.getElementById('reanalyzeBtn').classList.remove('hidden');
                             document.getElementById('analysisStatus').innerHTML = \`
                                 <div class="text-sm text-gray-400">分析状态</div>
                                 <div class="text-lg text-green-500 font-semibold">
@@ -1650,6 +1658,77 @@ app.get('/analysis', (c) => {
             }
         }
         
+        // 强制重新分析（忽略缓存，使用最新模型重新生成）
+        async function forceReanalyze() {
+            if (!code) {
+                alert('请先选择一只股票');
+                return;
+            }
+            
+            // 确认对话框
+            if (!confirm('确定要重新分析吗？\\n\\n这将忽略历史缓存，使用最新模型重新生成完整报告。\\n预计需要1-2分钟。')) {
+                return;
+            }
+            
+            // 隐藏重新分析按钮，显示分析中状态
+            document.getElementById('reanalyzeBtn').classList.add('hidden');
+            document.getElementById('analysisStatus').innerHTML = \`
+                <div class="text-sm text-gray-400">分析状态</div>
+                <div class="text-lg text-blue-400 font-semibold">
+                    <i class="fas fa-spinner fa-spin mr-1"></i>重新分析中
+                </div>
+                <div class="text-xs text-gray-500 mt-1">正在使用最新模型生成...</div>
+            \`;
+            
+            // 重置进度条
+            document.getElementById('progressBar').style.width = '0%';
+            document.getElementById('progressPercent').textContent = '0%';
+            document.getElementById('currentPhase').textContent = '启动重新分析';
+            
+            // 重置Agent状态
+            document.querySelectorAll('.agent-item').forEach(item => {
+                item.classList.remove('completed', 'processing');
+            });
+            
+            // 隐藏之前的分析结果
+            document.getElementById('analysisResults').classList.add('hidden');
+            
+            try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...getAuthHeaders()
+                };
+                
+                const response = await fetch('/api/analyze/force-reanalyze', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        companyCode: code,
+                        companyName: name,
+                        reportType: 'annual',
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentReportId = data.reportId;
+                    console.log('[Force Reanalyze] Started, reportId:', data.reportId);
+                    
+                    // 开始轮询新报告的进度
+                    pollStatus(data.reportId);
+                } else {
+                    alert('重新分析启动失败: ' + data.error);
+                    // 恢复重新分析按钮
+                    document.getElementById('reanalyzeBtn').classList.remove('hidden');
+                }
+            } catch (error) {
+                console.error('Force reanalyze error:', error);
+                alert('重新分析出错，请稍后重试');
+                document.getElementById('reanalyzeBtn').classList.remove('hidden');
+            }
+        }
+        
         // 轮询状态
         async function pollStatus(reportId) {
             try {
@@ -1684,11 +1763,16 @@ app.get('/analysis', (c) => {
                         \`;
                         displayResults(report);
                         document.getElementById('favoriteBtn').classList.remove('hidden');
+                        // 显示重新分析按钮，方便用户使用最新模型更新报告
+                        document.getElementById('reanalyzeBtn').classList.remove('hidden');
                     } else if (report.status === 'failed') {
                         document.getElementById('analysisStatus').innerHTML = \`
                             <div class="text-sm text-gray-400">分析状态</div>
                             <div class="text-lg text-red-500 font-semibold">失败</div>
+                            <div class="text-xs text-gray-500 mt-1">点击"重新分析"重试</div>
                         \`;
+                        // 显示重新分析按钮，让用户可以重试
+                        document.getElementById('reanalyzeBtn').classList.remove('hidden');
                     } else {
                         // 继续轮询
                         setTimeout(() => pollStatus(reportId), 3000);
