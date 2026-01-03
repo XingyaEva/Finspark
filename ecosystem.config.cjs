@@ -1,8 +1,8 @@
-// PM2 配置文件
+// PM2 配置文件 - Finspark 投资分析
 module.exports = {
   apps: [
     {
-      name: 'genspark-financial',
+      name: 'finspark',
       script: 'npx',
       args: 'wrangler pages dev dist --d1=genspark-financial-db --local --ip 0.0.0.0 --port 3000',
       env: {
