@@ -61,16 +61,26 @@ export interface ModelCallResult {
   metrics: ModelMetrics;
 }
 
-// 定量指标
+// 定量指标 - 完整版
 export interface ModelMetrics {
-  latencyMs: number;
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  costUsd: number;
-  jsonValid: boolean;
-  fieldsCompleteRate: number;
-  responseLength: number;
+  // 性能指标
+  latencyMs: number;           // 响应时间 (ms)
+  inputTokens: number;         // 输入 Token 数
+  outputTokens: number;        // 输出 Token 数
+  totalTokens: number;         // 总 Token 数
+  costUsd: number;             // 成本 (USD)
+  
+  // 质量指标（自动评估）
+  jsonValid: boolean;          // JSON 格式是否正确
+  fieldsCompleteRate: number;  // 必填字段完整率 (0-100%)
+  dataAccuracy: number;        // 数据引用准确率 (0-100%)
+  
+  // 内容指标
+  responseLength: number;      // 响应长度 (字符数)
+  insightCount: number;        // 洞察点数量
+  riskIdentified: number;      // 识别的风险数量
+  recommendationCount: number; // 建议数量
+  keyMetricsCount: number;     // 关键指标数量
 }
 
 // 并行调用结果
@@ -99,6 +109,8 @@ export interface ModelScore {
   quality: number;      // 0-100, 越高越好
   cost: number;         // 0-100, 越高越好（成本越低分数越高）
   completeness: number; // 0-100, JSON 字段完整率
+  content: number;      // 0-100, 内容丰富度
+  accuracy: number;     // 0-100, 数据准确率
   overall: number;      // 综合得分
 }
 
@@ -188,6 +200,12 @@ export class ModelRouter {
       const costUsd = (usage.prompt_tokens / 1000 * config.costPerInputToken) +
                       (usage.completion_tokens / 1000 * config.costPerOutputToken);
 
+      // 计算内容指标
+      const contentMetrics = this.analyzeContentMetrics(parsedJson, content);
+      
+      // 计算数据准确率（需要原始数据对比，这里基于结构完整性估算）
+      const dataAccuracy = this.estimateDataAccuracy(parsedJson, jsonValid);
+
       return {
         modelId,
         modelName: config.name,
@@ -196,14 +214,22 @@ export class ModelRouter {
         parsedJson,
         error: null,
         metrics: {
+          // 性能指标
           latencyMs,
           inputTokens: usage.prompt_tokens,
           outputTokens: usage.completion_tokens,
           totalTokens: usage.total_tokens,
           costUsd,
+          // 质量指标
           jsonValid,
           fieldsCompleteRate,
-          responseLength: content.length
+          dataAccuracy,
+          // 内容指标
+          responseLength: content.length,
+          insightCount: contentMetrics.insightCount,
+          riskIdentified: contentMetrics.riskIdentified,
+          recommendationCount: contentMetrics.recommendationCount,
+          keyMetricsCount: contentMetrics.keyMetricsCount
         }
       };
     } catch (error) {
@@ -271,12 +297,19 @@ export class ModelRouter {
     // 计算各维度的最值用于归一化
     const latencies = successResults.map(r => r.metrics.latencyMs);
     const costs = successResults.map(r => r.metrics.costUsd);
-    const completeness = successResults.map(r => r.metrics.fieldsCompleteRate);
+    const insightCounts = successResults.map(r => r.metrics.insightCount);
+    const riskCounts = successResults.map(r => r.metrics.riskIdentified);
+    const recCounts = successResults.map(r => r.metrics.recommendationCount);
+    const metricsCounts = successResults.map(r => r.metrics.keyMetricsCount);
     
     const maxLatency = Math.max(...latencies);
     const minLatency = Math.min(...latencies);
     const maxCost = Math.max(...costs);
     const minCost = Math.min(...costs);
+    const maxInsight = Math.max(...insightCounts, 1);
+    const maxRisk = Math.max(...riskCounts, 1);
+    const maxRec = Math.max(...recCounts, 1);
+    const maxMetrics = Math.max(...metricsCounts, 1);
 
     // 计算每个模型的得分
     for (const result of successResults) {
@@ -291,17 +324,36 @@ export class ModelRouter {
         100 - ((m.costUsd - minCost) / (maxCost - minCost) * 100);
       
       // 质量分数：基于 JSON 有效性和字段完整率
-      const qualityScore = (m.jsonValid ? 50 : 0) + (m.fieldsCompleteRate / 2);
+      const qualityScore = (m.jsonValid ? 40 : 0) + (m.fieldsCompleteRate * 0.6);
+      
+      // 内容丰富度分数：基于洞察、风险、建议、指标数量
+      const contentScore = (
+        (m.insightCount / maxInsight) * 25 +
+        (m.riskIdentified / maxRisk) * 25 +
+        (m.recommendationCount / maxRec) * 25 +
+        (m.keyMetricsCount / maxMetrics) * 25
+      );
+      
+      // 数据准确率分数
+      const accuracyScore = m.dataAccuracy;
       
       // 综合分数：加权平均
-      const overallScore = speedScore * 0.25 + costScore * 0.25 + 
-                          qualityScore * 0.3 + m.fieldsCompleteRate * 0.2;
+      // 速度 15%, 成本 15%, 质量 25%, 内容 25%, 准确率 10%, 完整率 10%
+      const overallScore = 
+        speedScore * 0.15 + 
+        costScore * 0.15 + 
+        qualityScore * 0.25 + 
+        contentScore * 0.25 +
+        accuracyScore * 0.10 +
+        m.fieldsCompleteRate * 0.10;
 
       scores[result.modelId] = {
         speed: Math.round(speedScore),
         quality: Math.round(qualityScore),
         cost: Math.round(costScore),
         completeness: Math.round(m.fieldsCompleteRate),
+        content: Math.round(contentScore),
+        accuracy: Math.round(accuracyScore),
         overall: Math.round(overallScore)
       };
     }
@@ -444,18 +496,239 @@ export class ModelRouter {
   }
 
   /**
+   * 分析内容指标
+   */
+  private analyzeContentMetrics(parsedJson: any, rawContent: string): {
+    insightCount: number;
+    riskIdentified: number;
+    recommendationCount: number;
+    keyMetricsCount: number;
+  } {
+    if (!parsedJson) {
+      return {
+        insightCount: 0,
+        riskIdentified: 0,
+        recommendationCount: 0,
+        keyMetricsCount: 0
+      };
+    }
+
+    // 统计洞察点数量（从各种分析字段中提取）
+    let insightCount = 0;
+    const insightFields = [
+      'detailedAnalysis', 'analysis', 'insights', 'findings',
+      'revenueAnalysis', 'profitabilityAnalysis', 'competitivePosition',
+      'assetStructure', 'liabilityStructure', 'capitalStructure',
+      'operatingCashFlow', 'investingCashFlow', 'financingCashFlow',
+      'businessModel', 'competitiveAnalysis', 'industryAnalysis', 'growthAnalysis'
+    ];
+    insightCount += this.countNonEmptyFields(parsedJson, insightFields);
+    
+    // 统计风险识别数量
+    let riskIdentified = 0;
+    const riskArrays = ['risks', 'riskFlags', 'redFlags', 'threats', 'weaknesses'];
+    for (const field of riskArrays) {
+      const value = this.findFieldRecursive(parsedJson, field);
+      if (Array.isArray(value)) {
+        riskIdentified += value.filter(v => v && typeof v === 'string' && v.trim()).length;
+      }
+    }
+    // 检查 riskMatrix
+    const riskMatrix = this.findFieldRecursive(parsedJson, 'riskMatrix');
+    if (Array.isArray(riskMatrix)) {
+      riskIdentified += riskMatrix.length;
+    }
+    
+    // 统计建议数量
+    let recommendationCount = 0;
+    const recArrays = ['recommendations', 'opportunities', 'suggestions', 'highlights', 'greenFlags', 'strengths'];
+    for (const field of recArrays) {
+      const value = this.findFieldRecursive(parsedJson, field);
+      if (Array.isArray(value)) {
+        recommendationCount += value.filter(v => v && typeof v === 'string' && v.trim()).length;
+      }
+    }
+    
+    // 统计关键指标数量
+    let keyMetricsCount = 0;
+    const metricsArrays = ['keyMetrics', 'keyIndicators', 'metrics'];
+    for (const field of metricsArrays) {
+      const value = this.findFieldRecursive(parsedJson, field);
+      if (Array.isArray(value)) {
+        keyMetricsCount += value.length;
+      }
+    }
+    // 检查 summary 中的指标
+    const summary = parsedJson.summary;
+    if (summary && typeof summary === 'object') {
+      keyMetricsCount += Object.keys(summary).filter(k => 
+        k !== 'oneSentence' && summary[k] !== null && summary[k] !== undefined
+      ).length;
+    }
+
+    return {
+      insightCount,
+      riskIdentified,
+      recommendationCount,
+      keyMetricsCount
+    };
+  }
+
+  /**
+   * 递归查找字段
+   */
+  private findFieldRecursive(obj: any, fieldName: string): any {
+    if (!obj || typeof obj !== 'object') return null;
+    
+    if (obj[fieldName] !== undefined) return obj[fieldName];
+    
+    for (const key of Object.keys(obj)) {
+      if (typeof obj[key] === 'object' && obj[key] !== null) {
+        const result = this.findFieldRecursive(obj[key], fieldName);
+        if (result !== null) return result;
+      }
+    }
+    
+    return null;
+  }
+
+  /**
+   * 统计非空分析字段数量
+   */
+  private countNonEmptyFields(obj: any, fieldNames: string[]): number {
+    let count = 0;
+    
+    const checkObject = (o: any) => {
+      if (!o || typeof o !== 'object') return;
+      
+      for (const key of Object.keys(o)) {
+        if (fieldNames.includes(key)) {
+          const value = o[key];
+          if (value && typeof value === 'object') {
+            // 对象类型，统计其非空子字段
+            const subKeys = Object.keys(value).filter(k => {
+              const v = value[k];
+              return v !== null && v !== undefined && v !== '';
+            });
+            count += subKeys.length > 0 ? 1 : 0;
+          } else if (value && typeof value === 'string' && value.trim()) {
+            count++;
+          }
+        }
+        // 递归检查子对象
+        if (typeof o[key] === 'object' && o[key] !== null) {
+          checkObject(o[key]);
+        }
+      }
+    };
+    
+    checkObject(obj);
+    return count;
+  }
+
+  /**
+   * 估算数据准确率
+   * 基于结构完整性和数值格式正确性
+   */
+  private estimateDataAccuracy(parsedJson: any, jsonValid: boolean): number {
+    if (!jsonValid || !parsedJson) return 0;
+    
+    let totalChecks = 0;
+    let passedChecks = 0;
+    
+    const checkValue = (value: any, key: string) => {
+      totalChecks++;
+      
+      // 检查数值格式（百分比、金额等）
+      if (typeof value === 'string') {
+        // 检查百分比格式
+        if (key.toLowerCase().includes('rate') || 
+            key.toLowerCase().includes('margin') ||
+            key.toLowerCase().includes('ratio') ||
+            key.toLowerCase().includes('growth')) {
+          if (/\d+(\.\d+)?%?/.test(value)) {
+            passedChecks++;
+          }
+        }
+        // 检查状态/评级格式
+        else if (key.toLowerCase().includes('status') ||
+                 key.toLowerCase().includes('level') ||
+                 key.toLowerCase().includes('grade') ||
+                 key.toLowerCase().includes('risk')) {
+          if (value.length > 0 && value.length < 50) {
+            passedChecks++;
+          }
+        }
+        // 检查描述性内容
+        else if (value.length >= 10) {
+          passedChecks++;
+        }
+      }
+      // 检查数值
+      else if (typeof value === 'number') {
+        if (!isNaN(value) && isFinite(value)) {
+          passedChecks++;
+        }
+      }
+      // 检查数组
+      else if (Array.isArray(value)) {
+        if (value.length > 0) {
+          passedChecks++;
+        }
+      }
+      // 检查对象
+      else if (typeof value === 'object' && value !== null) {
+        passedChecks++;
+      }
+    };
+    
+    const traverse = (obj: any, parentKey: string = '') => {
+      if (!obj || typeof obj !== 'object') return;
+      
+      for (const [key, value] of Object.entries(obj)) {
+        if (Array.isArray(value)) {
+          checkValue(value, key);
+          value.forEach((item, i) => {
+            if (typeof item === 'object') {
+              traverse(item, key);
+            } else {
+              checkValue(item, key);
+            }
+          });
+        } else if (typeof value === 'object' && value !== null) {
+          traverse(value, key);
+        } else {
+          checkValue(value, key);
+        }
+      }
+    };
+    
+    traverse(parsedJson);
+    
+    return totalChecks > 0 ? (passedChecks / totalChecks) * 100 : 0;
+  }
+
+  /**
    * 获取空指标
    */
   private getEmptyMetrics(): ModelMetrics {
     return {
+      // 性能指标
       latencyMs: 0,
       inputTokens: 0,
       outputTokens: 0,
       totalTokens: 0,
       costUsd: 0,
+      // 质量指标
       jsonValid: false,
       fieldsCompleteRate: 0,
-      responseLength: 0
+      dataAccuracy: 0,
+      // 内容指标
+      responseLength: 0,
+      insightCount: 0,
+      riskIdentified: 0,
+      recommendationCount: 0,
+      keyMetricsCount: 0
     };
   }
 
@@ -478,8 +751,11 @@ export class ModelRouter {
           report_id, agent_type, model_name,
           latency_ms, input_tokens, output_tokens, cost_usd,
           json_valid, fields_complete_rate, auto_score,
+          data_accuracy, insight_count, risk_identified,
+          recommendation_count, key_metrics_count,
+          content_score, accuracy_score,
           content_preview, error_message, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         reportId,
         result.agentType,
@@ -491,6 +767,13 @@ export class ModelRouter {
         m.jsonValid ? 1 : 0,
         m.fieldsCompleteRate,
         score?.overall || 0,
+        m.dataAccuracy,
+        m.insightCount,
+        m.riskIdentified,
+        m.recommendationCount,
+        m.keyMetricsCount,
+        score?.content || 0,
+        score?.accuracy || 0,
         modelResult.content?.substring(0, 500) || null,
         modelResult.error,
         now

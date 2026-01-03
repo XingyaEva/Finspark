@@ -5953,38 +5953,80 @@ app.get('/model-test', (c) => {
                             \${isWinner ? '<span class="bg-green-500 text-white text-xs px-2 py-1 rounded">推荐</span>' : ''}
                         </div>
                         
-                        <div class="space-y-3 text-sm">
-                            <div class="flex justify-between">
-                                <span class="text-gray-400">状态</span>
-                                <span class="\${r.success ? 'text-green-400' : 'text-red-400'}">\${r.success ? '成功' : '失败'}</span>
+                        <!-- 性能指标 -->
+                        <div class="mb-3">
+                            <div class="text-xs text-gray-500 mb-2 uppercase">性能指标</div>
+                            <div class="space-y-2 text-sm">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">状态</span>
+                                    <span class="\${r.success ? 'text-green-400' : 'text-red-400'}">\${r.success ? '成功' : '失败'}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">延迟</span>
+                                    <span>\${(m.latencyMs / 1000).toFixed(2)}s</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">Token数</span>
+                                    <span>\${m.inputTokens || 0} / \${m.outputTokens || 0}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">成本</span>
+                                    <span>$\${(m.costUsd || 0).toFixed(4)}</span>
+                                </div>
                             </div>
-                            <div class="flex justify-between">
-                                <span class="text-gray-400">延迟</span>
-                                <span>\${(m.latencyMs / 1000).toFixed(2)}s</span>
+                        </div>
+                        
+                        <!-- 质量指标 -->
+                        <div class="mb-3 pt-3 border-t border-gray-700/50">
+                            <div class="text-xs text-gray-500 mb-2 uppercase">质量指标</div>
+                            <div class="space-y-2 text-sm">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">JSON有效</span>
+                                    <span class="\${m.jsonValid ? 'text-green-400' : 'text-red-400'}">\${m.jsonValid ? '是' : '否'}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">字段完整率</span>
+                                    <span>\${(m.fieldsCompleteRate || 0).toFixed(0)}%</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">数据准确率</span>
+                                    <span>\${(m.dataAccuracy || 0).toFixed(0)}%</span>
+                                </div>
                             </div>
-                            <div class="flex justify-between">
-                                <span class="text-gray-400">Token数</span>
-                                <span>\${m.inputTokens} / \${m.outputTokens}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-gray-400">成本</span>
-                                <span>$\${m.costUsd.toFixed(4)}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-gray-400">JSON有效</span>
-                                <span class="\${m.jsonValid ? 'text-green-400' : 'text-red-400'}">\${m.jsonValid ? '是' : '否'}</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span class="text-gray-400">字段完整率</span>
-                                <span>\${m.fieldsCompleteRate.toFixed(0)}%</span>
+                        </div>
+                        
+                        <!-- 内容指标 -->
+                        <div class="mb-3 pt-3 border-t border-gray-700/50">
+                            <div class="text-xs text-gray-500 mb-2 uppercase">内容指标</div>
+                            <div class="space-y-2 text-sm">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">响应长度</span>
+                                    <span>\${(m.responseLength || 0).toLocaleString()} 字符</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">洞察数量</span>
+                                    <span class="text-blue-400">\${m.insightCount || 0}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">风险识别</span>
+                                    <span class="text-orange-400">\${m.riskIdentified || 0}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">建议数量</span>
+                                    <span class="text-green-400">\${m.recommendationCount || 0}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">关键指标</span>
+                                    <span class="text-purple-400">\${m.keyMetricsCount || 0}</span>
+                                </div>
                             </div>
                         </div>
                         
                         \${score ? \`
-                        <div class="mt-4 pt-4 border-t border-gray-700">
+                        <div class="pt-3 border-t border-gray-700">
                             <div class="text-sm text-gray-400 mb-2">综合评分</div>
                             <div class="text-3xl font-bold" style="color: \${mc.color}">\${score.overall}</div>
-                            <div class="mt-2 space-y-2">
+                            <div class="mt-3 space-y-2">
                                 <div>
                                     <div class="flex justify-between text-xs text-gray-400 mb-1">
                                         <span>速度</span><span>\${score.speed}</span>
@@ -6003,6 +6045,18 @@ app.get('/model-test', (c) => {
                                     </div>
                                     <div class="score-bar"><div class="score-fill bg-green-500" style="width: \${score.cost}%"></div></div>
                                 </div>
+                                <div>
+                                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                                        <span>内容丰富度</span><span>\${score.content || 0}</span>
+                                    </div>
+                                    <div class="score-bar"><div class="score-fill bg-yellow-500" style="width: \${score.content || 0}%"></div></div>
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                                        <span>数据准确率</span><span>\${score.accuracy || 0}</span>
+                                    </div>
+                                    <div class="score-bar"><div class="score-fill bg-cyan-500" style="width: \${score.accuracy || 0}%"></div></div>
+                                </div>
                             </div>
                         </div>
                         \` : ''}
@@ -6017,18 +6071,20 @@ app.get('/model-test', (c) => {
         function displayCharts(results, evaluation) {
             if (!evaluation?.scores) return;
             
-            // 雷达图
+            // 雷达图 - 六维度对比
             const radarChart = echarts.init(document.getElementById('radarChart'));
             const radarOption = {
                 backgroundColor: 'transparent',
-                title: { text: '多维度对比', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
+                title: { text: '六维度综合对比', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
                 legend: { bottom: 10, textStyle: { color: '#9ca3af' } },
                 radar: {
                     indicator: [
                         { name: '速度', max: 100 },
                         { name: '质量', max: 100 },
                         { name: '成本', max: 100 },
-                        { name: '完整度', max: 100 }
+                        { name: '完整度', max: 100 },
+                        { name: '内容丰富度', max: 100 },
+                        { name: '数据准确率', max: 100 }
                     ],
                     axisLine: { lineStyle: { color: 'rgba(212, 175, 55, 0.3)' } },
                     splitLine: { lineStyle: { color: 'rgba(212, 175, 55, 0.2)' } }
@@ -6038,7 +6094,7 @@ app.get('/model-test', (c) => {
                     data: results.filter(r => evaluation.scores[r.modelId]).map(r => {
                         const s = evaluation.scores[r.modelId];
                         return {
-                            value: [s.speed, s.quality, s.cost, s.completeness],
+                            value: [s.speed, s.quality, s.cost, s.completeness, s.content || 0, s.accuracy || 0],
                             name: r.modelName,
                             areaStyle: { opacity: 0.2 }
                         };
@@ -6047,16 +6103,16 @@ app.get('/model-test', (c) => {
             };
             radarChart.setOption(radarOption);
             
-            // 柱状图
+            // 柱状图 - 内容指标对比
             const barChart = echarts.init(document.getElementById('barChart'));
             const barOption = {
                 backgroundColor: 'transparent',
-                title: { text: '性能指标', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
+                title: { text: '内容指标对比', left: 'center', textStyle: { color: '#fff', fontSize: 14 } },
                 tooltip: { trigger: 'axis' },
                 legend: { bottom: 10, textStyle: { color: '#9ca3af' } },
                 xAxis: {
                     type: 'category',
-                    data: ['延迟(s)', '成本($×100)', '完整率(%)'],
+                    data: ['洞察数量', '风险识别', '建议数量', '关键指标'],
                     axisLabel: { color: '#9ca3af' }
                 },
                 yAxis: { type: 'value', axisLabel: { color: '#9ca3af' } },
@@ -6064,9 +6120,10 @@ app.get('/model-test', (c) => {
                     name: r.modelName,
                     type: 'bar',
                     data: [
-                        (r.metrics.latencyMs / 1000).toFixed(2),
-                        (r.metrics.costUsd * 100).toFixed(2),
-                        r.metrics.fieldsCompleteRate.toFixed(0)
+                        r.metrics.insightCount || 0,
+                        r.metrics.riskIdentified || 0,
+                        r.metrics.recommendationCount || 0,
+                        r.metrics.keyMetricsCount || 0
                     ]
                 }))
             };
