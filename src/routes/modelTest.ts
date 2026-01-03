@@ -1,10 +1,10 @@
 // 模型对比测试 API 路由
 // 支持三模型并行调用和评估报告生成
+// 注意：测试接口不需要用户认证，仅用于开发测试
 
 import { Hono } from 'hono';
 import { createModelRouter, SUPPORTED_MODELS, type ParallelCallResult } from '../services/modelRouter';
 import { AGENT_PROMPTS } from '../agents/prompts';
-import { authMiddleware } from '../middleware/auth';
 import type { Bindings } from '../types';
 
 const modelTest = new Hono<{ Bindings: Bindings }>();
@@ -82,8 +82,8 @@ const AGENT_EXPECTED_FIELDS: Record<string, string[]> = {
   ]
 };
 
-// 三模型并行对比测试
-modelTest.post('/compare', authMiddleware(), async (c) => {
+// 三模型并行对比测试（无需认证）
+modelTest.post('/compare', async (c) => {
   try {
     const body = await c.req.json();
     const { 
@@ -152,8 +152,8 @@ modelTest.post('/compare', authMiddleware(), async (c) => {
   }
 });
 
-// 使用示例数据进行快速测试
-modelTest.post('/quick-test', authMiddleware(), async (c) => {
+// 使用示例数据进行快速测试（无需认证）
+modelTest.post('/quick-test', async (c) => {
   try {
     const body = await c.req.json();
     const { agentType = 'PROFITABILITY' } = body;
@@ -227,8 +227,8 @@ modelTest.post('/quick-test', authMiddleware(), async (c) => {
   }
 });
 
-// 获取历史评估统计
-modelTest.get('/statistics', authMiddleware(), async (c) => {
+// 获取历史评估统计（无需认证）
+modelTest.get('/statistics', async (c) => {
   try {
     if (!c.env.DB) {
       return c.json({ success: false, error: '数据库未配置' }, 500);
@@ -253,8 +253,8 @@ modelTest.get('/statistics', authMiddleware(), async (c) => {
   }
 });
 
-// 获取详细的评估历史
-modelTest.get('/history', authMiddleware(), async (c) => {
+// 获取详细的评估历史（无需认证）
+modelTest.get('/history', async (c) => {
   try {
     if (!c.env.DB) {
       return c.json({ success: false, error: '数据库未配置' }, 500);
