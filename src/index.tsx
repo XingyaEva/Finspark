@@ -2107,7 +2107,7 @@ app.get('/analysis', (c) => {
             let detailHtml = '';
             
             // 护城河详细分析 - 新结构使用 competitiveAdvantage
-            const primaryMoat = moatAnalysis.primaryMoat || {};
+            // 注意：primaryMoat 已在上方声明，这里直接复用
             const evidence = competitiveAdvantage.evidence || primaryMoat.evidence || [];
             if (competitiveAdvantage.moatDescription || primaryMoat.description || moatAnalysis.moatConclusion) {
                 detailHtml += \`
@@ -2156,8 +2156,7 @@ app.get('/analysis', (c) => {
             }
             
             // 商业模式详细分析 - 适配新结构 coreModel
-            const valueProposition = model.valueProposition || {};
-            const revenueModel = model.revenueModel || {};
+            // 注意：valueProposition 和 revenueModel 已在上方声明，这里直接复用
             const revenueBreakdown = coreModel.revenueBreakdown || {};
             if (coreModel.description || valueProposition.description || revenueModel.description || sustainability.description) {
                 detailHtml += \`
@@ -2201,8 +2200,7 @@ app.get('/analysis', (c) => {
             }
             
             // 企业文化详细分析 - 适配新结构 cultureAnalysis
-            const corpCulture = culture.corporateCulture || {};
-            const management = culture.management || {};
+            // 注意：corpCulture 和 management 已在上方声明，这里直接复用
             const cultureStrengths = cultureAnalysis.strengths || corpCulture.strengths || [];
             const cultureConcerns = cultureAnalysis.concerns || corpCulture.concerns || [];
             if (cultureAnalysis.description || corpCulture.description || governance.highlights) {
@@ -2253,8 +2251,9 @@ app.get('/analysis', (c) => {
             
             detailedContent.innerHTML = detailHtml || '<p class="text-gray-500 text-sm">暂无详细分析数据</p>';
             
-            // 投资含义
+            // 投资含义 - 从sustainability或competitiveAdvantage中提取
             const investmentImplEl = document.getElementById('investmentImplication');
+            const investmentImpl = businessModel.investmentImplication || sustainability.investmentImplication || {};
             if (investmentImpl.moatPremium || investmentImpl.longTermHolding || (investmentImpl.keyMonitoringPoints && investmentImpl.keyMonitoringPoints.length > 0)) {
                 investmentImplEl.innerHTML = \`
                     <div class="flex items-center justify-between flex-wrap gap-2">
