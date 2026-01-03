@@ -1995,13 +1995,24 @@ app.get('/analysis', (c) => {
         // ========== 商业模式与护城河分析显示函数 ==========
         function displayBusinessModelAnalysis(report) {
             const businessModel = report.businessModelResult || {};
+            
+            // 调试日志 - 检查数据是否正确传入
+            console.log('[BusinessModel] Raw data:', JSON.stringify(businessModel).substring(0, 500));
+            console.log('[BusinessModel] Has data:', Object.keys(businessModel).length > 0);
+            
+            // 适配新旧数据结构
+            const coreModel = businessModel.coreModel || {};
+            const competitiveAdvantage = businessModel.competitiveAdvantage || {};
+            const cultureAnalysis = businessModel.cultureAnalysis || {};
+            const sustainability = businessModel.sustainability || {};
+            
+            // 兼容旧结构
             const summary = businessModel.summary || {};
             const moatAnalysis = businessModel.moatAnalysis || {};
             const model = businessModel.businessModel || {};
             const culture = businessModel.cultureAndGovernance || {};
-            const investmentImpl = businessModel.investmentImplication || {};
             
-            // 护城河强度徽章
+            // 护城河强度徽章 - 支持新旧数据结构
             const moatStrengthBadge = document.getElementById('moatStrengthBadge');
             const strengthColors = {
                 '极强': 'bg-green-600 text-white',
@@ -2010,101 +2021,107 @@ app.get('/analysis', (c) => {
                 '弱': 'bg-orange-500 text-white',
                 '无': 'bg-red-500 text-white'
             };
-            // 检查是否有有效的商业模式数据
-            const hasValidData = summary.moatStrength || summary.oneSentence || moatAnalysis.primaryMoat?.type;
-            const moatStrength = hasValidData ? (summary.moatStrength || '待分析') : '点击重新分析';
+            // 检查是否有有效的商业模式数据 - 新旧结构兼容
+            const hasValidData = competitiveAdvantage.moatStrength || coreModel.type || summary.moatStrength || summary.oneSentence || moatAnalysis.primaryMoat?.type;
+            const moatStrength = hasValidData ? (competitiveAdvantage.moatStrength || summary.moatStrength || '待分析') : '点击重新分析';
             const badgeClass = hasValidData ? (strengthColors[moatStrength] || 'bg-gray-600 text-white') : 'bg-orange-600/50 text-orange-300 cursor-pointer';
             moatStrengthBadge.className = \`px-4 py-1 rounded-full text-sm font-semibold \${badgeClass}\`;
             moatStrengthBadge.innerHTML = hasValidData ? \`<i class="fas fa-shield mr-1"></i>\${moatStrength}\` : \`<i class="fas fa-sync-alt mr-1"></i>\${moatStrength}\`;
             
-            // 一句话核心结论
+            // 一句话核心结论 - 新结构使用 coreModel.description
             const oneSentenceEl = document.getElementById('moatOneSentence');
-            if (summary.oneSentence) {
-                oneSentenceEl.querySelector('p').textContent = summary.oneSentence;
+            const oneSentenceText = summary.oneSentence || coreModel.description;
+            if (oneSentenceText) {
+                oneSentenceEl.querySelector('p').textContent = oneSentenceText.substring(0, 150) + (oneSentenceText.length > 150 ? '...' : '');
                 oneSentenceEl.classList.remove('hidden');
             } else {
                 oneSentenceEl.classList.add('hidden');
             }
             
-            // 护城河类型内容
+            // 护城河类型内容 - 适配新结构
             const moatTypeContent = document.getElementById('moatTypeContent');
             const primaryMoat = moatAnalysis.primaryMoat || {};
+            const moatTypes = competitiveAdvantage.moatType || [];
+            const moatTypeStr = Array.isArray(moatTypes) ? moatTypes.join('、') : (moatTypes || primaryMoat.type || summary.moatType || '--');
             moatTypeContent.innerHTML = \`
                 <div class="mb-2">
-                    <span class="text-yellow-400 font-semibold">\${summary.moatType || primaryMoat.type || '--'}</span>
+                    <span class="text-yellow-400 font-semibold">\${moatTypeStr}</span>
                 </div>
                 <div class="text-xs text-gray-400 mb-2">
                     <span>强度: </span>
-                    <span class="text-yellow-300">\${primaryMoat.strength || summary.moatStrength || '--'}</span>
+                    <span class="text-yellow-300">\${competitiveAdvantage.moatStrength || primaryMoat.strength || summary.moatStrength || '--'}</span>
                     <span class="mx-2">|</span>
                     <span>持久性: </span>
-                    <span class="text-yellow-300">\${summary.moatDurability || '--'}</span>
+                    <span class="text-yellow-300">\${sustainability.level || summary.moatDurability || '--'}</span>
                 </div>
+                \${competitiveAdvantage.moatDescription ? \`<p class="text-gray-400 text-xs line-clamp-3">\${competitiveAdvantage.moatDescription.substring(0, 150)}...</p>\` : ''}
                 \${primaryMoat.description ? \`<p class="text-gray-400 text-xs line-clamp-3">\${primaryMoat.description.substring(0, 120)}...</p>\` : ''}
-                \${moatAnalysis.moatTrend ? \`
-                <div class="mt-2 text-xs">
-                    <span class="text-gray-500">趋势: </span>
-                    <span class="\${moatAnalysis.moatTrend === '加强' ? 'text-green-400' : moatAnalysis.moatTrend === '稳定' ? 'text-yellow-400' : 'text-red-400'}">\${moatAnalysis.moatTrend}</span>
-                </div>
-                \` : ''}
             \`;
             
-            // 商业模式内容
+            // 商业模式内容 - 适配新结构
             const businessModelContent = document.getElementById('businessModelContent');
             const valueProposition = model.valueProposition || {};
             const revenueModel = model.revenueModel || {};
+            const modelType = coreModel.type || summary.modelType || revenueModel.type || '--';
+            const pricingPower = competitiveAdvantage.pricingPower || revenueModel.pricingPower || '--';
             businessModelContent.innerHTML = \`
                 <div class="mb-2">
-                    <span class="text-blue-300 font-semibold">\${summary.modelType || revenueModel.type || '--'}</span>
+                    <span class="text-blue-300 font-semibold">\${modelType}</span>
                 </div>
                 <div class="text-xs text-gray-400 mb-2">
                     <span>定价权: </span>
-                    <span class="text-blue-300">\${revenueModel.pricingPower || '--'}</span>
+                    <span class="text-blue-300">\${pricingPower}</span>
                     <span class="mx-2">|</span>
                     <span>可扩展: </span>
-                    <span class="text-blue-300">\${model.scalability?.level || '--'}</span>
+                    <span class="text-blue-300">\${sustainability.level || model.scalability?.level || '--'}</span>
                 </div>
+                \${competitiveAdvantage.synergy ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${competitiveAdvantage.synergy.substring(0, 80)}...」</p>\` : ''}
                 \${valueProposition.core ? \`<p class="text-gray-400 text-xs font-medium mb-1">「\${valueProposition.core}」</p>\` : ''}
-                \${valueProposition.differentiation ? \`<p class="text-gray-500 text-xs">\${valueProposition.differentiation.substring(0, 80)}...</p>\` : ''}
             \`;
             
-            // 企业文化内容
+            // 企业文化内容 - 适配新结构
             const cultureContent = document.getElementById('cultureContent');
             const corpCulture = culture.corporateCulture || {};
             const management = culture.management || {};
-            const governance = culture.governance || {};
+            const governance = cultureAnalysis.governance || culture.governance || {};
+            const cultureType = cultureAnalysis.type || corpCulture.type || '--';
+            const governanceQuality = governance.quality || '--';
             cultureContent.innerHTML = \`
                 <div class="mb-2">
-                    <span class="text-green-300 font-semibold">\${corpCulture.type || '--'}</span>
+                    <span class="text-green-300 font-semibold">\${cultureType}</span>
                     \${summary.cultureScore ? \`<span class="ml-2 text-xs px-2 py-0.5 rounded bg-green-800 text-green-200">评分: \${summary.cultureScore}</span>\` : ''}
                 </div>
                 <div class="text-xs text-gray-400 mb-2">
                     <span>治理质量: </span>
-                    <span class="text-green-300">\${governance.quality || '--'}</span>
+                    <span class="text-green-300">\${governanceQuality}</span>
                     <span class="mx-2">|</span>
                     <span>利益一致: </span>
-                    <span class="text-green-300">\${management.alignment || '--'}</span>
+                    <span class="text-green-300">\${management.alignment || (governance.highlights ? '良好' : '--')}</span>
                 </div>
+                \${cultureAnalysis.description ? \`<p class="text-gray-400 text-xs line-clamp-2">\${cultureAnalysis.description.substring(0, 100)}...</p>\` : ''}
                 \${corpCulture.description ? \`<p class="text-gray-400 text-xs line-clamp-2">\${corpCulture.description.substring(0, 100)}...</p>\` : ''}
             \`;
             
-            // 详细解读内容
+            // 详细解读内容 - 适配新旧数据结构
             const detailedContent = document.getElementById('moatDetailedContent');
             let detailHtml = '';
             
-            // 护城河详细分析
-            if (primaryMoat.description || moatAnalysis.moatConclusion) {
+            // 护城河详细分析 - 新结构使用 competitiveAdvantage
+            const primaryMoat = moatAnalysis.primaryMoat || {};
+            const evidence = competitiveAdvantage.evidence || primaryMoat.evidence || [];
+            if (competitiveAdvantage.moatDescription || primaryMoat.description || moatAnalysis.moatConclusion) {
                 detailHtml += \`
                 <div class="bg-yellow-900/10 p-4 rounded-lg border border-yellow-800/30">
                     <h4 class="font-semibold text-yellow-400 mb-3 flex items-center">
                         <i class="fas fa-shield-alt mr-2"></i>护城河深度分析
                     </h4>
+                    \${competitiveAdvantage.moatDescription ? \`<p class="text-gray-300 text-sm mb-3">\${competitiveAdvantage.moatDescription}</p>\` : ''}
                     \${primaryMoat.description ? \`<p class="text-gray-300 text-sm mb-3">\${primaryMoat.description}</p>\` : ''}
-                    \${primaryMoat.evidence && primaryMoat.evidence.length > 0 ? \`
+                    \${evidence.length > 0 ? \`
                     <div class="mb-3">
                         <div class="text-xs text-gray-500 mb-2">支撑证据:</div>
                         <ul class="space-y-1">
-                            \${primaryMoat.evidence.map(e => \`<li class="text-sm text-gray-400 flex items-start"><i class="fas fa-check text-green-500 mr-2 mt-1 text-xs"></i>\${e}</li>\`).join('')}
+                            \${evidence.map(e => \`<li class="text-sm text-gray-400 flex items-start"><i class="fas fa-check text-green-500 mr-2 mt-1 text-xs"></i>\${e}</li>\`).join('')}
                         </ul>
                     </div>
                     \` : ''}
@@ -2124,6 +2141,11 @@ app.get('/analysis', (c) => {
                         </ul>
                     </div>
                     \` : ''}
+                    \${competitiveAdvantage.synergy ? \`
+                    <div class="mt-3 p-3 bg-gray-800/50 rounded border-l-2 border-yellow-500">
+                        <p class="text-sm text-gray-300 italic">\${competitiveAdvantage.synergy}</p>
+                    </div>
+                    \` : ''}
                     \${moatAnalysis.moatConclusion ? \`
                     <div class="mt-3 p-3 bg-gray-800/50 rounded border-l-2 border-yellow-500">
                         <p class="text-sm text-gray-300 italic">\${moatAnalysis.moatConclusion}</p>
@@ -2133,66 +2155,80 @@ app.get('/analysis', (c) => {
                 \`;
             }
             
-            // 商业模式详细分析
-            if (valueProposition.description || revenueModel.description || model.sustainability) {
+            // 商业模式详细分析 - 适配新结构 coreModel
+            const valueProposition = model.valueProposition || {};
+            const revenueModel = model.revenueModel || {};
+            const revenueBreakdown = coreModel.revenueBreakdown || {};
+            if (coreModel.description || valueProposition.description || revenueModel.description || sustainability.description) {
                 detailHtml += \`
                 <div class="bg-blue-900/10 p-4 rounded-lg border border-blue-800/30">
                     <h4 class="font-semibold text-blue-400 mb-3 flex items-center">
                         <i class="fas fa-sitemap mr-2"></i>商业模式深度分析
                     </h4>
+                    \${coreModel.description ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">商业模式概述</div>
+                        <p class="text-gray-300 text-sm">\${coreModel.description}</p>
+                    </div>
+                    \` : ''}
+                    \${Object.keys(revenueBreakdown).length > 0 ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-2">收入结构分解</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            \${Object.entries(revenueBreakdown).map(([key, val]) => \`
+                            <div class="p-2 bg-gray-800/50 rounded">
+                                <div class="text-xs text-blue-300 font-medium">\${val.income ? val.income + '亿' : ''} \${key}</div>
+                                <div class="text-xs text-gray-500">毛利率: \${val.margin || '--'} | 占比: \${val.share || '--'}</div>
+                            </div>
+                            \`).join('')}
+                        </div>
+                    </div>
+                    \` : ''}
                     \${valueProposition.description ? \`
                     <div class="mb-3">
                         <div class="text-xs text-gray-500 mb-1">价值主张</div>
                         <p class="text-gray-300 text-sm">\${valueProposition.description}</p>
                     </div>
                     \` : ''}
-                    \${revenueModel.description ? \`
-                    <div class="mb-3">
-                        <div class="text-xs text-gray-500 mb-1">盈利模式</div>
-                        <p class="text-gray-300 text-sm">\${revenueModel.description}</p>
-                    </div>
-                    \` : ''}
-                    \${model.scalability?.description ? \`
-                    <div class="mb-3">
-                        <div class="text-xs text-gray-500 mb-1">可扩展性分析</div>
-                        <p class="text-gray-300 text-sm">\${model.scalability.description}</p>
-                        \${model.scalability.marginalCost ? \`<p class="text-xs text-gray-500 mt-1">边际成本: \${model.scalability.marginalCost}</p>\` : ''}
-                    </div>
-                    \` : ''}
-                    \${model.sustainability?.description ? \`
+                    \${sustainability.description ? \`
                     <div class="p-3 bg-gray-800/50 rounded border-l-2 border-blue-500">
-                        <div class="text-xs text-gray-500 mb-1">可持续性: \${model.sustainability.level || '--'}</div>
-                        <p class="text-sm text-gray-300">\${model.sustainability.description}</p>
+                        <div class="text-xs text-gray-500 mb-1">可持续性: \${sustainability.level || '--'}</div>
+                        <p class="text-sm text-gray-300">\${sustainability.description}</p>
                     </div>
                     \` : ''}
                 </div>
                 \`;
             }
             
-            // 企业文化详细分析
-            if (corpCulture.description || management.trackRecord || governance.highlights) {
+            // 企业文化详细分析 - 适配新结构 cultureAnalysis
+            const corpCulture = culture.corporateCulture || {};
+            const management = culture.management || {};
+            const cultureStrengths = cultureAnalysis.strengths || corpCulture.strengths || [];
+            const cultureConcerns = cultureAnalysis.concerns || corpCulture.concerns || [];
+            if (cultureAnalysis.description || corpCulture.description || governance.highlights) {
                 detailHtml += \`
                 <div class="bg-green-900/10 p-4 rounded-lg border border-green-800/30">
                     <h4 class="font-semibold text-green-400 mb-3 flex items-center">
                         <i class="fas fa-users mr-2"></i>企业文化与治理深度分析
                     </h4>
+                    \${cultureAnalysis.description ? \`
+                    <div class="mb-3">
+                        <div class="text-xs text-gray-500 mb-1">企业文化</div>
+                        <p class="text-gray-300 text-sm">\${cultureAnalysis.description}</p>
+                    </div>
+                    \` : ''}
                     \${corpCulture.description ? \`
                     <div class="mb-3">
                         <div class="text-xs text-gray-500 mb-1">企业文化</div>
                         <p class="text-gray-300 text-sm">\${corpCulture.description}</p>
-                        \${corpCulture.strengths && corpCulture.strengths.length > 0 ? \`
-                        <div class="mt-2 flex flex-wrap gap-1">
-                            \${corpCulture.strengths.map(s => \`<span class="px-2 py-0.5 text-xs bg-green-800/30 text-green-300 rounded">\${s}</span>\`).join('')}
-                        </div>
-                        \` : ''}
                     </div>
                     \` : ''}
-                    \${management.founderInfluence || management.trackRecord ? \`
+                    \${cultureStrengths.length > 0 ? \`
                     <div class="mb-3">
-                        <div class="text-xs text-gray-500 mb-1">管理层评估</div>
-                        \${management.founderInfluence ? \`<p class="text-gray-300 text-sm mb-1">创始人影响: \${management.founderInfluence}</p>\` : ''}
-                        \${management.trackRecord ? \`<p class="text-gray-300 text-sm">\${management.trackRecord}</p>\` : ''}
-                        \${management.succession ? \`<p class="text-xs text-gray-500 mt-1">继任计划: \${management.succession}</p>\` : ''}
+                        <div class="text-xs text-gray-500 mb-1">文化优势</div>
+                        <div class="flex flex-wrap gap-1">
+                            \${cultureStrengths.map(s => \`<span class="px-2 py-0.5 text-xs bg-green-800/30 text-green-300 rounded">\${s}</span>\`).join('')}
+                        </div>
                     </div>
                     \` : ''}
                     \${governance.highlights && governance.highlights.length > 0 ? \`
@@ -2203,11 +2239,11 @@ app.get('/analysis', (c) => {
                         </ul>
                     </div>
                     \` : ''}
-                    \${corpCulture.concerns && corpCulture.concerns.length > 0 || governance.concerns && governance.concerns.length > 0 ? \`
+                    \${cultureConcerns.length > 0 || (governance.concerns && governance.concerns.length > 0) ? \`
                     <div class="p-3 bg-red-900/20 rounded border-l-2 border-red-500">
                         <div class="text-xs text-red-400 mb-1">潜在隐患</div>
                         <ul class="space-y-1">
-                            \${(corpCulture.concerns || []).concat(governance.concerns || []).map(c => \`<li class="text-sm text-gray-400">\${c}</li>\`).join('')}
+                            \${cultureConcerns.concat(governance.concerns || []).map(c => \`<li class="text-sm text-gray-400">\${c}</li>\`).join('')}
                         </ul>
                     </div>
                     \` : ''}
@@ -4341,14 +4377,36 @@ app.get('/analysis', (c) => {
         // ========== 业务洞察显示函数 ==========
         function displayBusinessInsight(report) {
             const insight = report.businessInsightResult || {};
+            
+            // 调试日志 - 检查数据是否正确传入
+            console.log('[BusinessInsight] Raw data:', JSON.stringify(insight).substring(0, 500));
+            console.log('[BusinessInsight] Has data:', Object.keys(insight).length > 0);
+            console.log('[BusinessInsight] Keys:', Object.keys(insight));
+            
+            // 适配新旧数据结构
+            const channelAnalysis = insight.channelAnalysis || {};
+            const productStructure = insight.productStructure || {};
+            const industryPosition = insight.industryPosition || {};
+            const keyFindings = insight.keyFindings || {};
+            
+            // 兼容旧结构
             const summary = insight.summary || {};
             const structure = insight.businessStructureAnalysis || {};
             let revenueBreakdown = structure.revenueBreakdown || {};
             
-            // 尝试解析 rawResult（如果summary为空或不完整）
-            let parsedData = summary;
+            // 使用新结构数据填充 parsedData
+            let parsedData = {
+                industryPosition: industryPosition.position || industryPosition.summary || summary.industryPosition,
+                competitiveAdvantage: keyFindings.competitiveAdvantage || keyFindings.coreBusiness || summary.competitiveAdvantage,
+                growthDriver: keyFindings.structureEvolution || keyFindings.potentialDirection || summary.growthDriver,
+                coreBusinessContribution: keyFindings.coreBusiness || keyFindings.profitability || summary.coreBusinessContribution,
+                businessTrend: keyFindings.businessDiversification || summary.businessTrend,
+                oneSentence: industryPosition.summary || keyFindings.coreBusiness || summary.oneSentence,
+            };
             let parsedStructure = structure;
-            if ((!summary.oneSentence || !summary.coreBusinessContribution) && insight.rawResult) {
+            
+            // 尝试解析 rawResult（如果summary为空或不完整）
+            if ((!parsedData.oneSentence || !parsedData.coreBusinessContribution) && insight.rawResult) {
                 try {
                     let raw = insight.rawResult;
                     // 处理 markdown 代码块格式

@@ -1152,7 +1152,7 @@ api.get('/analyze/trend-interpretation/:code', async (c) => {
     
     // 合并数据
     const dataMap = new Map<string, Record<string, unknown>>();
-    income.forEach((item: { end_date?: string; ann_date?: string; n_income_attr_p?: number; total_revenue?: number; basic_eps?: number }) => {
+    income.forEach((item: { end_date?: string; ann_date?: string; n_income_attr_p?: number; total_revenue?: number; basic_eps?: number; operate_profit?: number }) => {
       if (item.end_date) {
         dataMap.set(item.end_date, {
           end_date: item.end_date,
@@ -1160,10 +1160,11 @@ api.get('/analyze/trend-interpretation/:code', async (c) => {
           n_income_attr_p: item.n_income_attr_p,
           total_revenue: item.total_revenue,
           basic_eps: item.basic_eps,
+          operate_profit: item.operate_profit,  // 营业利润
         });
       }
     });
-    finaIndicator.forEach((item: { end_date?: string; gross_margin?: number; netprofit_margin?: number; roe?: number; debt_to_assets?: number; netprofit_yoy?: number; or_yoy?: number; eps?: number }) => {
+    finaIndicator.forEach((item: { end_date?: string; gross_margin?: number; netprofit_margin?: number; roe?: number; debt_to_assets?: number; netprofit_yoy?: number; or_yoy?: number; eps?: number; op_yoy?: number }) => {
       if (item.end_date) {
         const existing = dataMap.get(item.end_date) || { end_date: item.end_date };
         dataMap.set(item.end_date, {
@@ -1174,6 +1175,7 @@ api.get('/analyze/trend-interpretation/:code', async (c) => {
           debt_to_assets: item.debt_to_assets,
           netprofit_yoy: item.netprofit_yoy,
           or_yoy: item.or_yoy,
+          op_yoy: item.op_yoy,  // 营业利润同比
           eps: item.eps || (existing as { basic_eps?: number }).basic_eps,
         });
       }
