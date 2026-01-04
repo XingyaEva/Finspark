@@ -1218,7 +1218,8 @@ ${industryConfig.description || '综合分析该公司的财务表现'}
 ## 财务数据（最近12期）
 ${JSON.stringify(mergedData, null, 2)}
 
-请根据以上信息，为7个核心指标（netProfit, revenue, eps, grossMargin, netMargin, roe, debtRatio）生成专业的趋势解读。
+请根据以上信息，为8个核心指标（netProfit, revenue, operatingProfit, eps, grossMargin, netMargin, roe, debtRatio）生成专业的趋势解读。
+注意：operatingProfit（营业利润）数据在 operate_profit 字段中。
 `;
 
     const result = await vectorEngine.analyzeFinancialReportJson(

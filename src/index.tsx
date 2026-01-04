@@ -8,6 +8,8 @@ import characters from './routes/characters';
 import assistant from './routes/assistant';
 import modelTest from './routes/modelTest';
 import { assistantPageHtml } from './pages/assistant';
+import { assistantWidgetHtml } from './pages/assistantWidget';
+import { floatingAssistantStyles, floatingAssistantHtml, floatingAssistantScript } from './components/floatingAssistant';
 import type { Bindings } from './types';
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -24,9 +26,14 @@ app.route('/api/characters', characters);
 app.route('/api/assistant', assistant);
 app.route('/api/model-test', modelTest);
 
-// 智能问数助手页面
+// 智能问数助手页面 - 全屏模式
 app.get('/assistant', (c) => {
   return c.html(assistantPageHtml);
+});
+
+// 智能问数助手 - 悬浮组件演示页面
+app.get('/assistant-widget', (c) => {
+  return c.html(assistantWidgetHtml);
 });
 
 // ============ 首页 ============
@@ -76,6 +83,7 @@ app.get('/', (c) => {
         .user-menu { position: relative; }
         .dropdown { display: none; position: absolute; top: 100%; right: 0; background: #1a1a2e; border: 1px solid rgba(212, 175, 55, 0.3); border-radius: 8px; min-width: 200px; z-index: 100; }
         .dropdown.active { display: block; }
+        ${floatingAssistantStyles}
     </style>
 </head>
 <body class="text-white">
@@ -605,17 +613,9 @@ app.get('/', (c) => {
         loadHotStocks();
     </script>
     
-    <!-- 悬浮助手按钮 -->
-    <div id="floatingAssistant" class="fixed bottom-6 right-6 z-50">
-        <a href="/assistant" 
-           class="group flex items-center gap-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-5 py-3 rounded-full shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 hover:scale-105">
-            <div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
-                <i class="fas fa-robot"></i>
-            </div>
-            <span class="font-medium">智能问数</span>
-            <i class="fas fa-chevron-right text-sm opacity-70 group-hover:translate-x-1 transition-transform"></i>
-        </a>
-    </div>
+    <!-- 悬浮智能问数助手 -->
+    ${floatingAssistantHtml}
+    ${floatingAssistantScript}
 </body>
 </html>
   `);
@@ -672,6 +672,7 @@ app.get('/analysis', (c) => {
         .chart-legend { display: flex; align-items: center; gap: 16px; font-size: 12px; color: #9ca3af; }
         .chart-legend-item { display: flex; align-items: center; gap: 4px; }
         .chart-legend-dot { width: 10px; height: 10px; border-radius: 2px; }
+        ${floatingAssistantStyles}
     </style>
 </head>
 <body class="text-white">
@@ -3101,20 +3102,66 @@ app.get('/analysis', (c) => {
                     let trend = 'flat';
                     let trendLabel = '波动';
                     const textLower = text.toLowerCase();
-                    if (textLower.includes('增长') || textLower.includes('上升') || textLower.includes('提升') || textLower.includes('增加')) {
+                    if (textLower.includes('持续增长') || textLower.includes('稳步增长') || textLower.includes('持续上升')) {
                         trend = 'up';
                         trendLabel = '上升';
-                    } else if (textLower.includes('下降') || textLower.includes('下滑') || textLower.includes('减少') || textLower.includes('放缓')) {
-                        // 如果同时有增长和放缓，以放缓为主（如"增长放缓"）
-                        if (textLower.includes('放缓') || textLower.includes('下滑') || textLower.includes('下降')) {
-                            trend = 'down';
-                            trendLabel = '放缓';
+                    } else if (textLower.includes('增长') || textLower.includes('上升') || textLower.includes('提升') || textLower.includes('增加')) {
+                        trend = 'up';
+                        trendLabel = '上升';
+                    }
+                    // 如果同时有增长和放缓，以放缓为主（如"增长放缓"）
+                    if (textLower.includes('放缓') || textLower.includes('下滑') || textLower.includes('下降') || textLower.includes('下行')) {
+                        trend = 'down';
+                        trendLabel = '放缓';
+                    }
+                    if (textLower.includes('稳定') || textLower.includes('持平') || textLower.includes('平稳') || textLower.includes('维持')) {
+                        trend = 'flat';
+                        trendLabel = '持平';
+                    }
+                    
+                    // 从文本中提取最新值（如"627亿元" "51.53元" "52%-55%" "26.37%"）
+                    let latestValue = '--';
+                    let latestPeriod = '--';
+                    
+                    // 尝试提取最新季度数据（如"2025年三季度的646亿元"）
+                    const quarterMatch = text.match(/(202[0-9]年[一二三四]季度)[^0-9]*([0-9]{1,4}(?:\.[0-9]{1,2})?)\s*(亿元|亿|%|元)/);
+                    if (quarterMatch) {
+                        latestPeriod = quarterMatch[1];
+                        latestValue = quarterMatch[2] + quarterMatch[3];
+                    } else {
+                        // 提取最后出现的数值作为最新值
+                        const allValues = text.match(/([0-9]{1,4}(?:\.[0-9]{1,2})?)\s*(亿元|亿|%|元)/g);
+                        if (allValues && allValues.length > 0) {
+                            latestValue = allValues[allValues.length - 1].replace(/\s/g, '');
+                        }
+                        // 提取季度信息
+                        const periodMatch = text.match(/(202[0-9]年[一二三四]季度|202[0-9]年末|202[0-9]年报)/);
+                        if (periodMatch) {
+                            latestPeriod = periodMatch[1];
+                        }
+                    }
+                    
+                    // 从文本中提取同比变化
+                    let yoyChange = '--';
+                    let yoyDirection = 'flat';
+                    const yoyMatch = text.match(/同比[增长下降变化为幅度达]*\s*([-+]?[0-9]{1,3}(?:\.[0-9]{1,2})?)\s*%/);
+                    if (yoyMatch) {
+                        const yoyVal = parseFloat(yoyMatch[1]);
+                        yoyChange = (yoyVal >= 0 ? '+' : '') + yoyVal.toFixed(2) + '%';
+                        yoyDirection = yoyVal > 0.5 ? 'up' : (yoyVal < -0.5 ? 'down' : 'flat');
+                    } else {
+                        // 尝试提取年均增速
+                        const growthMatch = text.match(/增速[约为达]*\s*([0-9]{1,3}(?:\.[0-9]{1,2})?)\s*%/);
+                        if (growthMatch) {
+                            const growthVal = parseFloat(growthMatch[1]);
+                            yoyChange = '+' + growthVal.toFixed(2) + '%';
+                            yoyDirection = growthVal > 0.5 ? 'up' : 'flat';
                         }
                     }
                     
                     // 从文本中智能提取关注点
                     let textConcerns = '';
-                    const riskMatch = text.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临)[^。]*。/g);
+                    const riskMatch = text.match(/(风险|注意|关注|挑战|压力|隐忧|警惕|需要关注|可能面临|抗风险|为公司)[^。]*。/g);
                     if (riskMatch && riskMatch.length > 0) {
                         textConcerns = riskMatch.slice(0, 2).join(' ');
                     } else {
@@ -3130,10 +3177,10 @@ app.get('/analysis', (c) => {
                     }
                     
                     normalized[key] = {
-                        latestValue: '--',
-                        latestPeriod: '--',
-                        yoyChange: '--',
-                        yoyDirection: 'flat',
+                        latestValue: latestValue,
+                        latestPeriod: latestPeriod,
+                        yoyChange: yoyChange,
+                        yoyDirection: yoyDirection,
                         trend: trend,
                         trendLabel: trendLabel,
                         trendPeriods: '',
@@ -5728,19 +5775,14 @@ app.get('/analysis', (c) => {
         
         // 启动分析
         startAnalysis();
+        
+        // 设置当前股票代码供助手使用
+        window.currentStockCode = companyCode;
     </script>
     
-    <!-- 悬浮助手按钮 -->
-    <div id="floatingAssistant" class="fixed bottom-6 right-6 z-50">
-        <a href="/assistant" 
-           class="group flex items-center gap-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-5 py-3 rounded-full shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 hover:scale-105">
-            <div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
-                <i class="fas fa-robot"></i>
-            </div>
-            <span class="font-medium">智能问数</span>
-            <i class="fas fa-chevron-right text-sm opacity-70 group-hover:translate-x-1 transition-transform"></i>
-        </a>
-    </div>
+    <!-- 悬浮智能问数助手 -->
+    ${floatingAssistantHtml}
+    ${floatingAssistantScript}
 </body>
 </html>
   `);
