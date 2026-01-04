@@ -31,6 +31,7 @@ interface StockMatch {
 const DB_SCHEMA = `
 数据库包含以下表:
 
+【基础信息表】
 1. stocks (股票基础信息表):
    - id: 主键
    - ts_code: Tushare股票代码 (如 600519.SH)
@@ -45,7 +46,123 @@ const DB_SCHEMA = `
    - is_hot: 是否热门股票 (0/1)
    - search_count: 搜索次数
 
-2. analysis_reports (分析报告表):
+【财务报表数据】
+2. income_statements (利润表):
+   - ts_code: 股票代码
+   - ann_date: 公告日期 (YYYYMMDD)
+   - end_date: 报告期 (YYYYMMDD，如20241231表示2024年报)
+   - report_type: 报告类型 (1-合并报表)
+   - total_revenue: 营业总收入 (元)
+   - revenue: 营业收入 (元)
+   - total_cogs: 营业总成本 (元)
+   - operate_cost: 营业成本 (元)
+   - sell_exp: 销售费用 (元)
+   - admin_exp: 管理费用 (元)
+   - fin_exp: 财务费用 (元)
+   - rd_exp: 研发费用 (元)
+   - operate_profit: 营业利润 (元)
+   - total_profit: 利润总额 (元)
+   - income_tax: 所得税费用 (元)
+   - n_income: 净利润 (元)
+   - n_income_attr_p: 归属母公司净利润 (元)
+   - basic_eps: 基本每股收益 (元)
+   - diluted_eps: 稀释每股收益 (元)
+
+3. balance_sheets (资产负债表):
+   - ts_code: 股票代码
+   - ann_date: 公告日期 (YYYYMMDD)
+   - end_date: 报告期 (YYYYMMDD)
+   - total_assets: 资产总计 (元)
+   - total_cur_assets: 流动资产合计 (元)
+   - money_cap: 货币资金 (元)
+   - notes_receiv: 应收票据 (元)
+   - accounts_receiv: 应收账款 (元)
+   - inventories: 存货 (元)
+   - total_nca: 非流动资产合计 (元)
+   - fix_assets: 固定资产 (元)
+   - intan_assets: 无形资产 (元)
+   - goodwill: 商誉 (元)
+   - total_liab: 负债合计 (元)
+   - total_cur_liab: 流动负债合计 (元)
+   - notes_payable: 应付票据 (元)
+   - acct_payable: 应付账款 (元)
+   - adv_receipts: 预收账款 (元)
+   - total_ncl: 非流动负债合计 (元)
+   - lt_borr: 长期借款 (元)
+   - bond_payable: 应付债券 (元)
+   - total_hldr_eqy_exc_min_int: 股东权益合计(不含少数) (元)
+   - minority_int: 少数股东权益 (元)
+   - total_hldr_eqy_inc_min_int: 股东权益合计(含少数) (元)
+
+4. cash_flows (现金流量表):
+   - ts_code: 股票代码
+   - ann_date: 公告日期 (YYYYMMDD)
+   - end_date: 报告期 (YYYYMMDD)
+   - n_cashflow_act: 经营活动现金流量净额 (元)
+   - c_fr_sale_sg: 销售商品收到的现金 (元)
+   - c_paid_goods_s: 购买商品支付的现金 (元)
+   - c_paid_to_for_empl: 支付给职工的现金 (元)
+   - c_paid_for_taxes: 支付的各项税费 (元)
+   - n_cashflow_inv_act: 投资活动现金流量净额 (元)
+   - c_pay_acq_const_fiolta: 购建固定资产支付的现金 (元)
+   - c_recp_disp_fiolta: 处置固定资产收到的现金 (元)
+   - n_cash_flows_fnc_act: 筹资活动现金流量净额 (元)
+   - c_recp_borrow: 取得借款收到的现金 (元)
+   - c_prepay_amt_borr: 偿还债务支付的现金 (元)
+   - c_pay_dist_dpcp_int_exp: 分配股利、偿付利息支付的现金 (元)
+   - n_incr_cash_cash_equ: 现金及现金等价物净增加额 (元)
+   - free_cashflow: 自由现金流 (元)
+
+【财务指标数据】
+5. fina_indicators (财务指标):
+   - ts_code: 股票代码
+   - ann_date: 公告日期 (YYYYMMDD)
+   - end_date: 报告期 (YYYYMMDD)
+   - grossprofit_margin: 毛利率 (%)
+   - netprofit_margin: 净利率 (%)
+   - roe: 净资产收益率 (%)
+   - roe_dt: 净资产收益率(摊薄) (%)
+   - roa: 总资产报酬率 (%)
+   - netprofit_yoy: 净利润同比增长率 (%)
+   - or_yoy: 营业收入同比增长率 (%)
+   - op_yoy: 营业利润同比增长率 (%)
+   - assets_yoy: 总资产同比增长率 (%)
+   - debt_to_assets: 资产负债率 (%)
+   - current_ratio: 流动比率
+   - quick_ratio: 速动比率
+   - assets_turn: 总资产周转率
+   - inv_turn: 存货周转率
+   - ar_turn: 应收账款周转率
+   - eps: 每股收益 (元)
+   - bps: 每股净资产 (元)
+   - cfps: 每股经营现金流 (元)
+
+【行情数据】
+6. daily_quotes (日线行情):
+   - ts_code: 股票代码
+   - trade_date: 交易日期 (YYYYMMDD)
+   - open: 开盘价 (元)
+   - high: 最高价 (元)
+   - low: 最低价 (元)
+   - close: 收盘价 (元)
+   - pre_close: 昨收价 (元)
+   - change: 涨跌额 (元)
+   - pct_chg: 涨跌幅 (%)
+   - vol: 成交量 (手)
+   - amount: 成交额 (千元)
+   - turnover_rate: 换手率 (%)
+   - pe: 市盈率
+   - pe_ttm: 市盈率TTM
+   - pb: 市净率
+   - ps: 市销率
+   - ps_ttm: 市销率TTM
+   - total_share: 总股本 (万股)
+   - float_share: 流通股本 (万股)
+   - total_mv: 总市值 (万元)
+   - circ_mv: 流通市值 (万元)
+
+【分析报告】
+7. analysis_reports (分析报告表):
    - id: 主键
    - company_code: 公司股票代码
    - company_name: 公司名称
@@ -54,13 +171,21 @@ const DB_SCHEMA = `
    - result_json: 完整分析结果JSON
    - created_at: 创建时间
 
-3. user_favorites (用户收藏表):
+8. user_favorites (用户收藏表):
    - id: 主键
    - user_id: 用户ID
    - stock_code: 股票代码
    - stock_name: 股票名称
    - notes: 用户备注
    - created_at: 创建时间
+
+【常用查询示例】
+- 查询某股票最近4期利润数据: SELECT end_date, revenue, operate_profit, n_income FROM income_statements WHERE ts_code = '600519.SH' ORDER BY end_date DESC LIMIT 4
+- 查询净利润同比增长率: SELECT end_date, netprofit_yoy FROM fina_indicators WHERE ts_code = '600519.SH' ORDER BY end_date DESC
+- 计算毛利率变化: SELECT end_date, grossprofit_margin FROM fina_indicators WHERE ts_code = '600519.SH' ORDER BY end_date DESC
+- 查询资产负债率: SELECT end_date, total_liab, total_assets, (total_liab * 100.0 / total_assets) as debt_ratio FROM balance_sheets WHERE ts_code = '600519.SH'
+- 查询最近30天股价: SELECT trade_date, close, pct_chg FROM daily_quotes WHERE ts_code = '600519.SH' ORDER BY trade_date DESC LIMIT 30
+- 查询现金流: SELECT end_date, n_cashflow_act, free_cashflow FROM cash_flows WHERE ts_code = '600519.SH' ORDER BY end_date DESC
 `;
 
 // 侧边栏对话API - 简化版智能问答

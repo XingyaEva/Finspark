@@ -7,6 +7,7 @@ import reports from './routes/reports';
 import characters from './routes/characters';
 import assistant from './routes/assistant';
 import modelTest from './routes/modelTest';
+import dataSync from './routes/dataSync';
 import { assistantPageHtml } from './pages/assistant';
 import { assistantWidgetHtml } from './pages/assistantWidget';
 import { floatingAssistantStyles, floatingAssistantHtml, floatingAssistantScript } from './components/floatingAssistant';
@@ -25,6 +26,7 @@ app.route('/api/reports', reports);
 app.route('/api/characters', characters);
 app.route('/api/assistant', assistant);
 app.route('/api/model-test', modelTest);
+app.route('/api/data-sync', dataSync);
 
 // 智能问数助手页面 - 全屏模式
 app.get('/assistant', (c) => {
