@@ -63,6 +63,111 @@ const DB_SCHEMA = `
    - created_at: 创建时间
 `;
 
+// 侧边栏对话API - 简化版智能问答
+assistant.post('/chat', async (c) => {
+  const { env } = c;
+  const apiKey = env.VECTORENGINE_API_KEY;
+  const tushareToken = env.TUSHARE_TOKEN;
+  
+  if (!apiKey) {
+    return c.json({ success: false, error: 'API key not configured' }, 500);
+  }
+  
+  try {
+    const { message, stockCode, history = [] } = await c.req.json();
+    
+    if (!message) {
+      return c.json({ success: false, error: '请输入问题' }, 400);
+    }
+    
+    // 判断问题类型
+    const isKlineQuery = /走势|K线|行情|涨跌|价格|股价|最新|今天|实时/i.test(message);
+    const isAnalysisQuery = /分析|财报|盈利|利润|收入|增长|趋势解读/i.test(message);
+    const isCompareQuery = /对比|比较|行业/i.test(message);
+    
+    // 如果是股价/行情查询且有股票代码
+    if (isKlineQuery && stockCode) {
+      try {
+        const tushare = createTushareService(tushareToken || '', env.CACHE, true);
+        const dailyData = await tushare.getDailyBasic(stockCode);
+        
+        if (dailyData && dailyData.length > 0) {
+          const latest = dailyData[0];
+          const pctChg = latest.pct_chg ? (latest.pct_chg > 0 ? '+' : '') + latest.pct_chg.toFixed(2) + '%' : '--';
+          const vol = latest.vol ? (latest.vol / 10000).toFixed(2) + '万手' : '--';
+          const amount = latest.amount ? (latest.amount / 100000000).toFixed(2) + '亿元' : '--';
+          const turnover = latest.turnover_rate ? latest.turnover_rate.toFixed(2) + '%' : '--';
+          const pe = latest.pe ? latest.pe.toFixed(2) : '--';
+          const pb = latest.pb ? latest.pb.toFixed(2) : '--';
+          const totalMv = latest.total_mv ? (latest.total_mv / 100000000).toFixed(2) + '亿元' : '--';
+          
+          const reply = '📊 **' + stockCode + ' 最新行情**\n\n' +
+            '• 最新价：' + (latest.close || '--') + ' 元\n' +
+            '• 涨跌幅：' + pctChg + '\n' +
+            '• 成交量：' + vol + '\n' +
+            '• 成交额：' + amount + '\n' +
+            '• 换手率：' + turnover + '\n' +
+            '• 市盈率：' + pe + '\n' +
+            '• 市净率：' + pb + '\n' +
+            '• 总市值：' + totalMv + '\n\n' +
+            '*数据更新时间：' + (latest.trade_date || '最新交易日') + '*';
+          
+          return c.json({ success: true, reply });
+        }
+      } catch (e) {
+        console.error('[Chat] 获取行情失败:', e);
+      }
+    }
+    
+    // 构建对话上下文
+    const contextMessages = history.slice(-6).map((h: { role: string; content: string }) => ({
+      role: h.role === 'user' ? 'user' : 'assistant',
+      content: h.content
+    }));
+    
+    // 调用AI进行通用对话
+    const response = await fetch('https://api.vectorengine.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer \${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          {
+            role: 'system',
+            content: '你是Finspark智能问数助手，一个专业的金融数据分析AI助手。你可以帮助用户：\n1. 查询股票行情和K线走势\n2. 分析财报数据和企业表现\n3. 对比行业内公司\n4. 解读市场趋势\n\n' + 
+              (stockCode ? '当前用户正在查看股票：' + stockCode : '用户尚未选择特定股票') +
+              '\n\n请用简洁专业的语言回答问题。如果需要具体数据，建议用户点击"全屏模式"使用完整的问数功能。'
+          },
+          ...contextMessages,
+          { role: 'user', content: message }
+        ],
+        temperature: 0.7,
+        max_tokens: 500
+      })
+    });
+    
+    if (!response.ok) {
+      throw new Error('API请求失败: ' + response.status);
+    }
+    
+    const result = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
+    const reply = result.choices?.[0]?.message?.content || '抱歉，我暂时无法回答这个问题。';
+    
+    return c.json({ success: true, reply });
+    
+  } catch (error) {
+    console.error('[Chat Error]', error);
+    return c.json({ 
+      success: false, 
+      error: '处理请求时出错',
+      reply: '抱歉，服务暂时不可用。请稍后重试或点击"全屏模式"使用完整功能。'
+    });
+  }
+});
+
 // Text-to-SQL API - 将自然语言转换为SQL并执行
 assistant.post('/query', async (c) => {
   const { env } = c;
