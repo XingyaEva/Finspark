@@ -645,6 +645,11 @@ app.get('/analysis', (c) => {
         .progress-bar { background: linear-gradient(90deg, #d4af37 0%, #f5d17e 100%); }
         .agent-item.completed { border-color: #22c55e; }
         .agent-item.processing { border-color: #d4af37; animation: pulse 1.5s infinite; }
+        /* 增强模块样式 */
+        .enhanced-agent-item.waiting { border-color: #374151; }
+        .enhanced-agent-item.loading { border-color: #f97316; animation: pulse 1.5s infinite; box-shadow: 0 0 20px rgba(249, 115, 22, 0.2); }
+        .enhanced-agent-item.completed { border-color: #22c55e; box-shadow: 0 0 15px rgba(34, 197, 94, 0.15); }
+        .enhanced-agent-item.error { border-color: #ef4444; }
         @keyframes pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
         .btn-gold { background: linear-gradient(135deg, #d4af37 0%, #f5d17e 100%); color: #0a0a0a; font-weight: 600; }
         .btn-gold:hover { transform: scale(1.02); box-shadow: 0 5px 20px rgba(212, 175, 55, 0.4); }
@@ -766,6 +771,65 @@ app.get('/analysis', (c) => {
                 <div class="agent-item card rounded-lg p-3 text-center border-2 border-gray-700">
                     <i class="fas fa-gavel gold-text mb-2"></i>
                     <div class="text-xs text-gray-400">投资结论</div>
+                </div>
+            </div>
+
+            <!-- 增强模块区块 - 独立于主编排的扩展分析 -->
+            <div id="enhancedModulesSection" class="mb-8 hidden">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="flex-1 h-px bg-gradient-to-r from-transparent via-orange-500/50 to-transparent"></div>
+                    <h3 class="text-sm font-semibold text-orange-400 flex items-center">
+                        <i class="fas fa-puzzle-piece mr-2"></i>增强模块
+                    </h3>
+                    <div class="flex-1 h-px bg-gradient-to-r from-transparent via-orange-500/50 to-transparent"></div>
+                </div>
+                
+                <!-- 增强模块Agent进度卡片 -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <!-- 行业对比Agent -->
+                    <div id="industryComparisonAgentCard" class="enhanced-agent-item card rounded-lg p-4 border-2 border-gray-700 bg-gradient-to-br from-gray-900 to-gray-800 transition-all duration-300">
+                        <div class="flex items-center justify-between mb-2">
+                            <i class="fas fa-chart-bar text-orange-400 text-lg"></i>
+                            <span id="industryComparisonAgentStatus" class="text-xs px-2 py-0.5 rounded-full bg-gray-700 text-gray-400">待执行</span>
+                        </div>
+                        <div class="text-sm font-semibold text-gray-200 mb-1">行业对比</div>
+                        <div class="text-xs text-gray-500">Industry Comparison</div>
+                        <div class="mt-2">
+                            <div class="h-1 bg-gray-700 rounded-full overflow-hidden">
+                                <div id="industryComparisonAgentProgress" class="h-full bg-gradient-to-r from-orange-500 to-yellow-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 预留: 舆情分析Agent (未来扩展) -->
+                    <div class="enhanced-agent-item card rounded-lg p-4 border-2 border-dashed border-gray-700 bg-gray-900/30 opacity-50">
+                        <div class="flex items-center justify-between mb-2">
+                            <i class="fas fa-comments text-gray-600 text-lg"></i>
+                            <span class="text-xs px-2 py-0.5 rounded-full bg-gray-800 text-gray-600">敬请期待</span>
+                        </div>
+                        <div class="text-sm font-semibold text-gray-500 mb-1">舆情分析</div>
+                        <div class="text-xs text-gray-600">Sentiment Analysis</div>
+                    </div>
+                    
+                    <!-- 预留: 竞品追踪Agent (未来扩展) -->
+                    <div class="enhanced-agent-item card rounded-lg p-4 border-2 border-dashed border-gray-700 bg-gray-900/30 opacity-50">
+                        <div class="flex items-center justify-between mb-2">
+                            <i class="fas fa-crosshairs text-gray-600 text-lg"></i>
+                            <span class="text-xs px-2 py-0.5 rounded-full bg-gray-800 text-gray-600">敬请期待</span>
+                        </div>
+                        <div class="text-sm font-semibold text-gray-500 mb-1">竞品追踪</div>
+                        <div class="text-xs text-gray-600">Competitor Tracking</div>
+                    </div>
+                    
+                    <!-- 预留: 政策解读Agent (未来扩展) -->
+                    <div class="enhanced-agent-item card rounded-lg p-4 border-2 border-dashed border-gray-700 bg-gray-900/30 opacity-50">
+                        <div class="flex items-center justify-between mb-2">
+                            <i class="fas fa-landmark text-gray-600 text-lg"></i>
+                            <span class="text-xs px-2 py-0.5 rounded-full bg-gray-800 text-gray-600">敬请期待</span>
+                        </div>
+                        <div class="text-sm font-semibold text-gray-500 mb-1">政策解读</div>
+                        <div class="text-xs text-gray-600">Policy Analysis</div>
+                    </div>
                 </div>
             </div>
 
@@ -1802,6 +1866,10 @@ app.get('/analysis', (c) => {
             document.querySelectorAll('.agent-item').forEach(item => {
                 item.classList.remove('completed', 'processing');
             });
+            
+            // 重置增强模块状态
+            document.getElementById('enhancedModulesSection').classList.add('hidden');
+            updateIndustryComparisonAgentStatus('waiting');
             
             // 隐藏之前的分析结果
             document.getElementById('analysisResults').classList.add('hidden');
@@ -2961,6 +3029,45 @@ app.get('/analysis', (c) => {
         // ========== 行业对比分析 ==========
         let currentIndustryComparisonCode = null;
         
+        // 更新增强模块 - 行业对比Agent进度
+        function updateIndustryComparisonAgentStatus(status, progress = 0) {
+            const card = document.getElementById('industryComparisonAgentCard');
+            const statusBadge = document.getElementById('industryComparisonAgentStatus');
+            const progressBar = document.getElementById('industryComparisonAgentProgress');
+            
+            if (!card || !statusBadge || !progressBar) return;
+            
+            // 移除所有状态类
+            card.classList.remove('waiting', 'loading', 'completed', 'error');
+            
+            switch (status) {
+                case 'waiting':
+                    card.classList.add('waiting');
+                    statusBadge.textContent = '待执行';
+                    statusBadge.className = 'text-xs px-2 py-0.5 rounded-full bg-gray-700 text-gray-400';
+                    progressBar.style.width = '0%';
+                    break;
+                case 'loading':
+                    card.classList.add('loading');
+                    statusBadge.textContent = '分析中';
+                    statusBadge.className = 'text-xs px-2 py-0.5 rounded-full bg-orange-500/30 text-orange-400 animate-pulse';
+                    progressBar.style.width = progress + '%';
+                    break;
+                case 'completed':
+                    card.classList.add('completed');
+                    statusBadge.textContent = '已完成';
+                    statusBadge.className = 'text-xs px-2 py-0.5 rounded-full bg-green-500/30 text-green-400';
+                    progressBar.style.width = '100%';
+                    break;
+                case 'error':
+                    card.classList.add('error');
+                    statusBadge.textContent = '失败';
+                    statusBadge.className = 'text-xs px-2 py-0.5 rounded-full bg-red-500/30 text-red-400';
+                    progressBar.style.width = '0%';
+                    break;
+            }
+        }
+        
         // 加载行业对比数据
         async function loadIndustryComparison(companyCode) {
             if (!companyCode) {
@@ -2974,12 +3081,22 @@ app.get('/analysis', (c) => {
             document.getElementById('industryComparisonLoading').classList.remove('hidden');
             document.getElementById('industryComparisonContent').classList.add('hidden');
             
+            // 显示增强模块并更新行业对比Agent状态为加载中
+            document.getElementById('enhancedModulesSection').classList.remove('hidden');
+            updateIndustryComparisonAgentStatus('loading', 10);
+            
             try {
                 console.log('[IndustryComparison] Loading data for:', companyCode);
+                
+                // 更新进度 - 开始获取数据
+                updateIndustryComparisonAgentStatus('loading', 30);
                 
                 // 先获取基础对比数据（快速返回）
                 const basicResponse = await fetch(\`/api/stock/industry-comparison/\${companyCode}\`);
                 const basicData = await basicResponse.json();
+                
+                // 更新进度 - 数据已获取
+                updateIndustryComparisonAgentStatus('loading', 60);
                 
                 if (basicData.success) {
                     console.log('[IndustryComparison] Basic data loaded');
@@ -2988,15 +3105,20 @@ app.get('/analysis', (c) => {
                     // 设置行业名称
                     document.getElementById('industryName').textContent = basicData.industry || '未知';
                     
-                    // 异步加载AI深度分析
+                    // 更新进度 - 渲染完成
+                    updateIndustryComparisonAgentStatus('loading', 80);
+                    
+                    // 异步加载AI深度分析（完成后更新为100%）
                     loadIndustryAIAnalysis(companyCode);
                 } else {
                     console.warn('[IndustryComparison] Failed:', basicData.error);
                     showIndustryComparisonError(basicData.error || '加载失败');
+                    updateIndustryComparisonAgentStatus('error');
                 }
             } catch (error) {
                 console.error('[IndustryComparison] Error:', error);
                 showIndustryComparisonError('网络错误，请稍后重试');
+                updateIndustryComparisonAgentStatus('error');
             }
         }
         
@@ -3403,18 +3525,27 @@ app.get('/analysis', (c) => {
             const aiAnalysisDiv = document.getElementById('industryAIAnalysis');
             aiAnalysisDiv.innerHTML = '<div class="text-center py-4 text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>AI正在进行深度行业分析...</div>';
             
+            // 更新增强模块进度
+            updateIndustryComparisonAgentStatus('loading', 90);
+            
             try {
                 const response = await fetch(\`/api/analyze/industry-comparison/\${companyCode}\`);
                 const data = await response.json();
                 
                 if (data.success && data.aiAnalysis) {
                     renderIndustryAIAnalysis(data.aiAnalysis);
+                    // 完成：更新增强模块状态为已完成
+                    updateIndustryComparisonAgentStatus('completed');
                 } else {
                     aiAnalysisDiv.innerHTML = '<div class="text-center py-4 text-gray-500">AI分析暂不可用</div>';
+                    // 基础数据加载完成，即使AI分析不可用也标记为完成
+                    updateIndustryComparisonAgentStatus('completed');
                 }
             } catch (error) {
                 console.error('[IndustryAIAnalysis] Error:', error);
                 aiAnalysisDiv.innerHTML = '<div class="text-center py-4 text-red-400">AI分析加载失败</div>';
+                // 基础数据已加载，仅AI分析失败，仍标记为完成（部分完成）
+                updateIndustryComparisonAgentStatus('completed');
             }
         }
         

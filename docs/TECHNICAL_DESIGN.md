@@ -1,412 +1,222 @@
-# Genspark 财报分析系统 - 技术设计文档
+# Finspark / Genspark 财报分析系统 — 技术设计（PPT友好版 v2.1，对齐代码真实性）
 
-## 一、系统架构概览
+最后更新：2026-01-06  面向读者：技术负责人 / 架构师 / 研发
 
-### 1.1 总体架构图
+—
 
+## 0. 一页图（Architecture at a glance）
+- 运行环境：Cloudflare Pages + Hono（Workers Runtime）
+- 前端：原生 JS + Tailwind + Chart.js（轻交互）
+- 后端：Hono 路由 + 多 Agent 编排（TypeScript）
+- 存储：Cloudflare D1（结构化）+ KV（缓存/共享）；R2 暂未启用（wrangler 中注释）
+- 数据：Tushare（默认走 5000 积分代理网关）
+- AI：VectorEngine 统一封装，主分析 GPT-4.1；漫画脚本/图片 = Gemini 系列
+
+ASCII 结构（精简）：
 ```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                              前端 (Frontend)                                      │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐            │
-│  │   首页      │  │ 企业分析页  │  │ 股票分析页  │  │ AI漫画页   │            │
-│  │  (黑金风格) │  │             │  │             │  │             │            │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘            │
-└───────────────────────────────────┬─────────────────────────────────────────────┘
-                                    │ HTTP/SSE
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                              API Gateway (Hono)                                   │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐            │
-│  │ /api/auth/* │  │ /api/analyze│  │ /api/stock/*│  │ /api/comic/*│            │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘            │
-└───────────────────────────────────┬─────────────────────────────────────────────┘
-                                    │
-┌───────────────────────────────────┴─────────────────────────────────────────────┐
-│                         Orchestrator (编排层)                                     │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │                    Analysis Planning Agent                                │    │
-│  │                    (分析规划、任务分解、依赖管理)                           │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                    │                                             │
-│         ┌──────────────────────────┼──────────────────────────┐                │
-│         ▼                          ▼                          ▼                │
-│  ┌─────────────┐           ┌─────────────┐           ┌─────────────┐          │
-│  │ Phase 1     │           │ Phase 2     │           │ Phase 3     │          │
-│  │ 并行执行    │           │ 依赖执行    │           │ 汇总整合    │          │
-│  │             │           │             │           │             │          │
-│  │ • Profit    │           │ • Cross-    │           │ • Forecast  │          │
-│  │ • Balance   │  ──────▶  │   Check     │  ──────▶  │ • Final     │          │
-│  │ • CashFlow  │           │ • Risk      │           │   Conclusion│          │
-│  │             │           │ • Business  │           │             │          │
-│  └─────────────┘           └─────────────┘           └─────────────┘          │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                    │
-┌───────────────────────────────────┴─────────────────────────────────────────────┐
-│                           服务层 (Services)                                       │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐            │
-│  │ VectorEngine│  │ Tushare     │  │ 东方财富    │  │ Cache       │            │
-│  │ Service     │  │ Service     │  │ Parser      │  │ Service     │            │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘            │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                    │
-┌───────────────────────────────────┴─────────────────────────────────────────────┐
-│                           存储层 (Storage)                                        │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                             │
-│  │ Cloudflare  │  │ Cloudflare  │  │ Cloudflare  │                             │
-│  │ D1 (SQLite) │  │ KV Storage  │  │ R2 Storage  │                             │
-│  │ • 用户数据   │  │ • 缓存数据   │  │ • 漫画图片   │                             │
-│  │ • 分析报告   │  │ • Session   │  │ • 财报PDF   │                             │
-│  └─────────────┘  └─────────────┘  └─────────────┘                             │
-└─────────────────────────────────────────────────────────────────────────────────┘
+[Frontend (Tailwind/Chart.js)]
+        |  HTTP/SSE
+        v
+[Hono API]
+  /api/analyze/*     /api/stock/*      /api/reports/* (PDF/Comic)
+  /api/analyze/industry-comparison/:code
+  /api/analyze/trend-interpretation/:code
+        |
+        v
+[Services]
+  VectorEngine  Tushare  StockDB  Reports  Comic  DataSync  ModelRouter
+        |
+        v
+[Storage]
+  D1 (analysis_reports, comic_reports, model_evaluations)
+  KV (shared/pending 分析、趋势/行业缓存、漫画图片Base64 临时存储)
 ```
 
-### 1.2 技术选型详情
+—
 
-| 层级 | 技术选型 | 说明 |
-|------|----------|------|
-| 前端框架 | 原生JS + TailwindCSS | 轻量级，CDN引入 |
-| 后端框架 | Hono + TypeScript | 适合Cloudflare Workers |
-| 部署平台 | Cloudflare Pages | 边缘部署，全球加速 |
-| 主数据库 | Cloudflare D1 | SQLite兼容，无服务器 |
-| 缓存存储 | Cloudflare KV | 高性能键值存储 |
-| 文件存储 | Cloudflare R2 | S3兼容对象存储 |
-| AI模型 | VectorEngine API | GPT-5.1 + Gemini |
-| 股票数据 | Tushare Pro API | 国内股票数据 |
-| 财报数据 | 东方财富 API | 公开财报解析 |
+## 1. 关键“对齐代码”的修正点（Truth Checks）
+- 行业对比不在主编排（orchestrator.ts 无 INDUSTRY_COMPARISON）；以独立 API 模块实现（7 天缓存）
+- 漫画接口不是 /api/comic/*，而是 /api/reports/:id/comic 和 /api/reports/:id/comic-text
+- 主分析模型为 GPT-4.1（VectorEngine 封装）；漫画脚本/图片使用 Gemini（2.5-flash / 3-pro-image-preview）
+- R2 未启用（仅规划），当前漫画图片通过 KV 暂存（7 天）
+- 趋势解读为独立 Agent，季度级缓存（90 天），缓存键 trend_interpretation:{code}:{latestPeriod}
 
----
+证据（代码路径）：
+- 主编排：src/agents/orchestrator.ts（含 Trend + Valuation，确无 IndustryComparison）
+- 行业 API：src/routes/api.ts（industry-peers/sync/industry-comparison/analyze/industry-comparison）
+- 漫画 & PDF：src/routes/reports.ts、src/services/pdf.ts、src/services/comic.ts
+- 模型封装/路由：src/services/vectorengine.ts、src/services/modelRouter.ts
+- Tushare 封装：src/services/tushare.ts（TTL/代理/令牌桶）
 
-## 二、Multi-Agent 编排策略
+—
 
-### 2.1 编排模式选择：DAG混合编排（Hybrid Orchestration）
+## 2. 多 Agent 编排（DAG Hybrid）
+执行序（与 orchestrator.ts 一致）：
+- Phase 0：Planning（分析规划）
+- Phase 1（并行）：Profitability / BalanceSheet / CashFlow
+- Trend：TrendInterpretation（三表后执行，KV 缓存 90 天）
+- Phase 2：EarningsQuality；并行 Risk + BusinessInsight
+- Phase 3（可选）：BusinessModel（mainBiz）/ Forecast（forecast/express/fina）
+- 常驻：Valuation（daily_basic + fina 指标）
+- Final：FinalConclusion（汇总）
 
-基于需求分析，采用 **DAG混合编排模式**，结合串行、并行和条件分支：
+进度统计：基础 8 + 可选 BM + 可选 Forecast + Valuation + Final（约 12 最大）。
+返回结果包含 dataSource（Tushare、报告期、公告日、API URL）。
 
-```
-┌────────────────────────────────────────────────────────────────────┐
-│                    Analysis Planning Agent                          │
-│                    (入口：规划分析路径)                              │
-└───────────────────────────────┬────────────────────────────────────┘
-                                │
-                                ▼
-┌────────────────────────────────────────────────────────────────────┐
-│                     Phase 1: 并行执行 (Promise.all)                 │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐             │
-│  │ Profitability│  │ Balance Sheet│  │ Cash Flow    │             │
-│  │ Agent        │  │ Agent        │  │ Agent        │             │
-│  │ (利润表)     │  │ (资产负债表)  │  │ (现金流量表)  │             │
-│  └──────────────┘  └──────────────┘  └──────────────┘             │
-└───────────────────────────────┼────────────────────────────────────┘
-                                │ await Promise.all()
-                                ▼
-┌────────────────────────────────────────────────────────────────────┐
-│                     Phase 2: 串行依赖执行                           │
-│  ┌──────────────────────────────────────────────────────┐         │
-│  │              Earnings Quality Agent                   │         │
-│  │              (三表联动分析 - 需要Phase1全部结果)       │         │
-│  └──────────────────────────────────────────────────────┘         │
-│                           │                                        │
-│         ┌─────────────────┴─────────────────┐                      │
-│         ▼                                   ▼                      │
-│  ┌──────────────┐                    ┌──────────────┐             │
-│  │ Risk Agent   │    并行执行         │ Business     │             │
-│  │ (风险分析)   │                    │ Insight Agent│             │
-│  │              │                    │ (业务映射)   │             │
-│  └──────────────┘                    └──────────────┘             │
-└───────────────────────────────┼────────────────────────────────────┘
-                                │
-                                ▼
-┌────────────────────────────────────────────────────────────────────┐
-│                     Phase 3: 条件分支执行                           │
-│  ┌──────────────────────────────────────────────────────┐         │
-│  │      Business Model & Culture Agent (可选)            │         │
-│  │      (商业模式分析 - 仅深度分析时执行)                 │         │
-│  └──────────────────────────────────────────────────────┘         │
-│                           │                                        │
-│                           ▼                                        │
-│  ┌──────────────────────────────────────────────────────┐         │
-│  │                   Forecast Agent                      │         │
-│  │                   (业绩预测)                          │         │
-│  └──────────────────────────────────────────────────────┘         │
-└───────────────────────────────┼────────────────────────────────────┘
-                                │
-                                ▼
-┌────────────────────────────────────────────────────────────────────┐
-│                     Final Phase: 汇总整合                           │
-│  ┌──────────────────────────────────────────────────────┐         │
-│  │           Final Investment Conclusion Agent           │         │
-│  │           (整合所有Agent结果，输出投资建议)            │         │
-│  └──────────────────────────────────────────────────────┘         │
-└────────────────────────────────────────────────────────────────────┘
-```
+—
 
-### 2.2 Orchestrator 类型对比
+## 3. 数据与缓存（Tushare Service）
+- 默认代理：https://tspro.matetrip.cn/dataapi（token=788627836620509184）
+- 官方：http://api.tushare.pro（useProxy=false 时）
+- 频率限制：令牌桶 capacity=50，refillRate=0.8 tokens/s（代码内置重试/等待）
+- 缓存 TTL（KV）：
+  - STOCK_BASIC 7d，COMPANY 3d，INDUSTRY 7d
+  - DAILY_HISTORY 30d，DAILY_TODAY 5m
+  - FINANCIAL 24h（income/balance/cashflow）
+  - FORECAST 12h，EXPRESS 12h，FINA_INDICATOR 24h，MAIN_BIZ 24h
+  - 分析共享：shared:analysis:* 24h；pending:analysis:* 10m
+  - 趋势解读：trend_interpretation:* 90d
+  - 行业对比分析：industry_comparison_analysis:* 7d
 
-| Orchestrator类型 | 描述 | 适用场景 | 本项目采用 |
-|------------------|------|----------|-----------|
-| Sequential | 串行执行所有Agent | 简单流程，强依赖 | 部分采用 |
-| Parallel | 并行执行所有Agent | 无依赖任务 | Phase 1 |
-| DAG (有向无环图) | 根据依赖关系编排 | 复杂依赖 | ✅ 主要采用 |
-| Dynamic | 运行时动态决定 | 不确定流程 | Phase 3 |
-| Hierarchical | 分层编排 | 大规模Agent | 未来扩展 |
+—
 
----
+## 4. API 面（与代码一致，PPT可直贴）
+- 分析
+  - POST /api/analyze/start
+  - GET  /api/analyze/status/:id
+  - GET  /api/analyze/result/:id
+  - GET  /api/analyze/stream/:id
+  - POST /api/analyze/force-reanalyze
+  - GET  /api/analyze/trend-interpretation/:code
+  - GET  /api/analyze/industry-comparison/:code
+- 股票/行业
+  - GET  /api/stock/search
+  - GET  /api/stock/basic/:code
+  - GET  /api/stock/daily/:code
+  - GET  /api/stock/financial/:code/:type (income|balance|cashflow)
+  - GET  /api/stock/industries
+  - GET  /api/stock/by-industry/:industry
+  - GET  /api/stock/industry-peers/:code
+  - POST /api/stock/sync-industry-peers/:code
+  - GET  /api/stock/industry-comparison/:code
+- 报告/漫画/PDF
+  - GET  /api/reports/my | GET /api/reports/recent | GET/DELETE /api/reports/:id
+  - GET  /api/reports/:id/pdf?comic=true
+  - POST /api/reports/:id/comic | GET /api/reports/:id/comic | POST /api/reports/:id/comic-text
+- 认证（节选）
+  - POST /api/auth/register | /login | /refresh | /logout | /logout-all
+  - GET/PUT /api/auth/me
 
-## 三、Tushare 数据缓存策略
+—
 
-### 3.1 缓存架构设计
-
-```
-   请求流程:
-   
-   Client Request
-         │
-         ▼
-   ┌─────────────┐    Cache Hit     ┌─────────────┐
-   │  检查KV缓存  │ ──────────────▶ │  返回缓存数据 │
-   └─────────────┘                  └─────────────┘
-         │ Cache Miss
-         ▼
-   ┌─────────────┐
-   │  检查频率限制 │
-   │  (令牌桶)    │
-   └─────────────┘
-         │ Pass
-         ▼
-   ┌─────────────┐                  ┌─────────────┐
-   │ 调用Tushare │ ──────────────▶ │ 写入KV缓存  │
-   │    API      │                  │ (设置TTL)   │
-   └─────────────┘                  └─────────────┘
-```
-
-### 3.2 数据分类与TTL设置
-
-| 数据类型 | 更新频率 | 缓存TTL | KV Key格式 |
-|----------|----------|---------|------------|
-| 股票基本信息 | 极少变动 | 7天 | `stock:basic:{ts_code}` |
-| 日线行情(历史) | 不变 | 30天 | `stock:daily:{ts_code}:{date}` |
-| 日线行情(当日) | 实时 | 5分钟 | `stock:daily:today:{ts_code}` |
-| 财务报表 | 季度 | 24小时 | `finance:{ts_code}:{report_type}:{period}` |
-| 公司基本信息 | 偶尔变动 | 3天 | `company:{ts_code}` |
-| 行业分类 | 极少变动 | 7天 | `industry:{ts_code}` |
-
-### 3.3 频率限制配置
-
-根据Tushare积分规则设计：
-
-```typescript
-const RateLimitConfig = {
-  // 当前积分级别: 120积分 (免费)
-  level120: {
-    maxPerMinute: 50,
-    maxPerDay: 8000,
-  },
-  // 升级后: 2000积分
-  level2000: {
-    maxPerMinute: 200,
-    maxPerDay: 100000,
-  },
-  // 令牌桶配置
-  tokenBucket: {
-    capacity: 50,
-    refillRate: 0.8, // 每秒补充
-    refillInterval: 1000
-  }
-}
-```
-
----
-
-## 四、VectorEngine API 封装
-
-### 4.1 统一API接口设计
-
-VectorEngine 兼容 OpenAI 协议，使用以下配置：
-
-```typescript
-const VectorEngineConfig = {
-  baseUrl: 'https://api.vectorengine.ai',
-  models: {
-    gpt51: 'gpt-5.1',                     // 财报分析主模型
-    gemini: 'gemini-flash-pro-preview',   // Nano Banana 漫画生成
-    gpt4o: 'gpt-4o',                      // 通用对话
-  }
-}
-```
-
-### 4.2 调用封装示例
-
-```typescript
-async function chatCompletion(messages: Message[], model = 'gpt-5.1') {
-  const response = await fetch(`${baseUrl}/v1/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature: 0.7,
-      max_tokens: 4096,
-    }),
-  });
-  return response.json();
-}
-```
-
----
-
-## 五、数据结构设计
-
-### 5.1 数据库表结构 (D1)
-
+## 5. 持久化与结构（D1 + KV）
+- D1 表（核心）
 ```sql
--- 用户表
-CREATE TABLE users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  name TEXT,
-  avatar_url TEXT,
-  subscription_tier TEXT DEFAULT 'free',
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- 分析报告表
+-- 分析报告（含漫画状态/ID）
 CREATE TABLE analysis_reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER,
   company_code TEXT NOT NULL,
   company_name TEXT NOT NULL,
   report_type TEXT NOT NULL,
-  report_period TEXT NOT NULL,
+  report_period TEXT,
   status TEXT DEFAULT 'pending',
-  planning_result TEXT,
-  profitability_result TEXT,
-  balance_sheet_result TEXT,
-  cash_flow_result TEXT,
-  earnings_quality_result TEXT,
-  risk_result TEXT,
-  business_insight_result TEXT,
-  business_model_result TEXT,
-  forecast_result TEXT,
-  final_conclusion TEXT,
-  comic_data TEXT,
+  result_json TEXT,
+  comic_status TEXT,
+  comic_id INTEGER,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- 股票收藏表
-CREATE TABLE user_favorites (
+-- 漫画结果（KV 里存图片 Base64，仅在此存引用）
+CREATE TABLE comic_reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL,
-  stock_code TEXT NOT NULL,
-  stock_name TEXT NOT NULL,
-  notes TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(user_id, stock_code)
+  report_id INTEGER NOT NULL,
+  user_id INTEGER,
+  company_code TEXT,
+  company_name TEXT,
+  style TEXT,
+  summary TEXT,
+  panels_json TEXT,           -- 存 kv:xxx 引用 + 文本
+  status TEXT,
+  character_set_id TEXT,
+  main_character_id TEXT,
+  output_format TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 多模型评测（ModelRouter）
+CREATE TABLE model_evaluations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_id INTEGER,
+  agent_type TEXT,
+  model_key TEXT,
+  latency_ms INTEGER,
+  token_input INTEGER,
+  token_output INTEGER,
+  cost_usd REAL,
+  json_valid INTEGER,
+  fields_complete_rate REAL,
+  auto_score REAL,
+  data_accuracy REAL,
+  insight_count INTEGER,
+  risk_identified INTEGER,
+  recommendation_count INTEGER,
+  key_metrics_count INTEGER,
+  content_score REAL,
+  accuracy_score REAL,
+  raw_response TEXT,
+  error_message TEXT,
+  created_at TEXT
 );
 ```
+- KV 键位
+  - report:progress:{id}（进度，1h）
+  - report:result:{id}（结果，24h）
+  - shared:analysis:{code}:{type}（共享分析指针，24h）
+  - pending:analysis:{code}:{type}（进行中指针，10m）
+  - trend_interpretation:{code}:{period}（90d）
+  - industry_comparison_analysis:{code}（7d）
+  - comic:{reportId}:panel:{i}（Base64 图，7d）
 
----
+—
 
-## 六、API 接口设计
+## 6. 模型与调用策略（VectorEngine + ModelRouter）
+- VectorEngine（src/services/vectorengine.ts）
+  - ANALYSIS=gpt-4.1（主分析，temperature=0.3，maxTokens=16384）
+  - COMIC_SCRIPT=gemini-2.5-flash；IMAGE_GEN=gemini-3-pro-image-preview
+  - 提供 analyzeFinancialReport / analyzeFinancialReportJson（强制 JSON）/ chatStream / generateImage
+- ModelRouter（AB 并行评测）
+  - 支持 gemini-2.5-pro、gpt-4.1、gpt-5-nano-2025-08-07
+  - 采集 latency/tokens/cost + JSON 完整率/内容指标/准确率估计
+  - 评分与推荐写入 model_evaluations（便于后续看板）
 
-### 6.1 认证接口
+—
 
-| 接口 | 方法 | 描述 |
-|------|------|------|
-| `/api/auth/register` | POST | 用户注册 |
-| `/api/auth/login` | POST | 用户登录 |
-| `/api/auth/profile` | GET | 获取用户信息 |
+## 7. PDF 与漫画流水线
+- PDF：/api/reports/:id/pdf → 生成完整可打印 HTML（包含估值/预测/业务/风险等章节）
+  - 可选包含漫画（从 KV 还原 Base64，若过期会提示）
+- 漫画：/api/reports/:id/comic（支持 8 格、IP 角色、长图滚动）
+  - 图片按面板分批生成，失败返回占位图与可读错误
+  - Base64 写入 KV（7 天），D1 仅保存 kv: 引用
+  - /api/reports/:id/comic GET 自动检测图片过期与 IP 角色变更，提示需重新生成
 
-### 6.2 财报分析接口
+—
 
-| 接口 | 方法 | 描述 |
-|------|------|------|
-| `/api/analyze/start` | POST | 开始分析 |
-| `/api/analyze/status/:id` | GET | 查询分析状态 |
-| `/api/analyze/result/:id` | GET | 获取分析结果 |
-| `/api/analyze/stream/:id` | GET | 流式获取进度(SSE) |
+## 8. 安全与合规
+- 生产：密钥放 Cloudflare Pages Secret；前端不暴露 Token
+- 数据溯源：结果携带 dataSource（Tushare、报告期、公告日期、API URL）
+- 免责声明：不构成投资建议；输出引用需有数据支撑；趋势/行业输出有 TTL 与刷新参数
 
-### 6.3 股票数据接口
+—
 
-| 接口 | 方法 | 描述 |
-|------|------|------|
-| `/api/stock/search` | GET | 搜索股票 |
-| `/api/stock/basic/:code` | GET | 股票基本信息 |
-| `/api/stock/daily/:code` | GET | 日线数据 |
-| `/api/stock/financial/:code/:type` | GET | 财务数据 |
+## 9. 监控与成本（落地建议）
+- 成本：单次完整分析约 ¥0.3~0.5（随模型/长度浮动）
+- 监控：
+  - D1：model_evaluations 聚合 → 模型速度/成本/质量看板
+  - KV：shared/pending 命中率、趋势/行业缓存命中率
+  - Tushare：令牌桶等待统计、代理/官方回退告警
 
-### 6.4 漫画生成接口
+—
 
-| 接口 | 方法 | 描述 |
-|------|------|------|
-| `/api/comic/generate` | POST | 生成漫画 |
-| `/api/comic/:reportId` | GET | 获取漫画 |
-
----
-
-## 七、用户体系设计
-
-### 7.1 认证方案
-
-采用 JWT Token 认证：
-
-```typescript
-interface JWTPayload {
-  userId: number;
-  email: string;
-  tier: 'free' | 'pro' | 'enterprise';
-  iat: number;
-  exp: number;
-}
-```
-
-### 7.2 订阅层级
-
-| 层级 | 功能 | 限制 |
-|------|------|------|
-| Free | 基础分析 | 5次/月 |
-| Pro | 完整分析+漫画 | 50次/月 |
-| Enterprise | 无限制+API | 无限制 |
-
----
-
-## 八、开发任务分解
-
-### Phase 1: 基础架构 (Week 1)
-- [x] 项目初始化
-- [ ] D1数据库表创建
-- [ ] KV缓存服务
-- [ ] 用户认证系统
-
-### Phase 2: 数据服务 (Week 2)
-- [ ] VectorEngine API封装
-- [ ] Tushare API封装
-- [ ] 东方财富解析器
-- [ ] 数据标准化
-
-### Phase 3: Agent系统 (Week 3-4)
-- [ ] Orchestrator编排器
-- [ ] 10个分析Agent实现
-- [ ] 结果聚合
-- [ ] 流式响应
-
-### Phase 4: 前端开发 (Week 5)
-- [ ] 首页(黑金风格)
-- [ ] 企业分析页
-- [ ] 股票分析页
-- [ ] AI漫画页
-
-### Phase 5: 测试部署 (Week 6)
-- [ ] 单元测试
-- [ ] 集成测试
-- [ ] 生产部署
-
----
-
-*文档版本: v1.0*
-*最后更新: 2024-12*
+版本：v2.1（对齐代码真实性）  来源：/src/**  作者：Genspark AI Assistant
