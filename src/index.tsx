@@ -1229,6 +1229,26 @@ app.get('/analysis', (c) => {
                             </div>
                         </div>
                         
+                        <!-- 指标对比柱状图（多Tab） -->
+                        <div class="mb-6">
+                            <h3 class="text-md font-semibold text-orange-400 mb-3">
+                                <i class="fas fa-chart-bar mr-2"></i>指标对比柱状图
+                            </h3>
+                            <!-- Tab切换 -->
+                            <div class="flex flex-wrap gap-2 mb-4" id="industryBarChartTabs">
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-600/30 text-orange-400 border border-orange-600/50 transition hover:bg-orange-600/40" data-metric="netprofit_margin" onclick="switchIndustryBarChart('netprofit_margin')">净利率</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="grossprofit_margin" onclick="switchIndustryBarChart('grossprofit_margin')">毛利率</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="roe" onclick="switchIndustryBarChart('roe')">ROE</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="roa" onclick="switchIndustryBarChart('roa')">ROA</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="debt_to_assets" onclick="switchIndustryBarChart('debt_to_assets')">资产负债率</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="current_ratio" onclick="switchIndustryBarChart('current_ratio')">流动比率</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="or_yoy" onclick="switchIndustryBarChart('or_yoy')">营收同比</button>
+                                <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700" data-metric="netprofit_yoy" onclick="switchIndustryBarChart('netprofit_yoy')">净利润同比</button>
+                            </div>
+                            <!-- 柱状图容器 -->
+                            <div id="industryBarChart" class="h-64 bg-gray-800/30 rounded-lg"></div>
+                        </div>
+                        
                         <!-- 雷达图对比 -->
                         <div class="grid md:grid-cols-2 gap-6 mb-6">
                             <div>
@@ -3070,6 +3090,12 @@ app.get('/analysis', (c) => {
                 \`;
             }).join('');
             
+            // 保存数据用于柱状图
+            window.industryComparisonData = data;
+            
+            // 初始化柱状图（默认显示净利率）
+            initIndustryBarChart(data, 'netprofit_margin');
+            
             // 对标公司列表
             const peersList = document.getElementById('peersList');
             peersList.innerHTML = (peers || []).map((peer, idx) => {
@@ -3206,6 +3232,170 @@ app.get('/analysis', (c) => {
             });
             
             return count > 0 ? Math.round(totalScore / count) : 50;
+        }
+        
+        // 行业对比柱状图实例
+        let industryBarChartInstance = null;
+        
+        // 初始化/更新行业对比柱状图
+        function initIndustryBarChart(data, metricKey) {
+            const chartDom = document.getElementById('industryBarChart');
+            if (!chartDom || typeof echarts === 'undefined') return;
+            
+            // 如果图表实例已存在，销毁后重建
+            if (industryBarChartInstance) {
+                industryBarChartInstance.dispose();
+            }
+            industryBarChartInstance = echarts.init(chartDom, 'dark');
+            
+            const { targetStock, peers, comparisonData } = data;
+            const fina = comparisonData?.fina || {};
+            
+            // 指标配置
+            const metricsConfig = {
+                'netprofit_margin': { name: '净利率', suffix: '%', format: v => v?.toFixed(2) },
+                'grossprofit_margin': { name: '毛利率', suffix: '%', format: v => v?.toFixed(2) },
+                'roe': { name: 'ROE', suffix: '%', format: v => v?.toFixed(2) },
+                'roa': { name: 'ROA', suffix: '%', format: v => v?.toFixed(2) },
+                'debt_to_assets': { name: '资产负债率', suffix: '%', format: v => v?.toFixed(2) },
+                'current_ratio': { name: '流动比率', suffix: '', format: v => v?.toFixed(2) },
+                'or_yoy': { name: '营收同比', suffix: '%', format: v => v?.toFixed(2) },
+                'netprofit_yoy': { name: '净利润同比', suffix: '%', format: v => v?.toFixed(2) },
+            };
+            
+            const config = metricsConfig[metricKey] || { name: metricKey, suffix: '', format: v => v };
+            
+            // 构建数据：目标公司 + 对标公司
+            const companies = [
+                { code: targetStock?.code, name: targetStock?.name, isTarget: true },
+                ...(peers || []).map(p => ({ code: p.code, name: p.name, isTarget: false }))
+            ];
+            
+            const chartData = companies.map(company => {
+                const value = fina[company.code]?.[metricKey];
+                return {
+                    name: company.name,
+                    value: value !== undefined && value !== null ? parseFloat(value) : null,
+                    isTarget: company.isTarget
+                };
+            }).filter(d => d.value !== null);
+            
+            // 按值排序（降序，除了资产负债率升序更好）
+            const isLowerBetter = metricKey === 'debt_to_assets';
+            chartData.sort((a, b) => isLowerBetter ? a.value - b.value : b.value - a.value);
+            
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: { type: 'shadow' },
+                    formatter: function(params) {
+                        const p = params[0];
+                        const isTarget = chartData.find(d => d.name === p.name)?.isTarget;
+                        return \`<div style="font-weight:\${isTarget ? 'bold' : 'normal'}">\${p.name}</div>
+                                <div>\${config.name}: <span style="color:#f97316;font-weight:bold">\${p.value}\${config.suffix}</span></div>\`;
+                    }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    top: '10%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: chartData.map(d => d.name),
+                    axisLabel: {
+                        color: '#9ca3af',
+                        fontSize: 11,
+                        rotate: chartData.length > 4 ? 15 : 0,
+                        formatter: function(value) {
+                            return value.length > 4 ? value.substring(0, 4) + '...' : value;
+                        }
+                    },
+                    axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
+                    axisTick: { show: false }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: config.name + (config.suffix ? \`(\${config.suffix})\` : ''),
+                    nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+                    axisLabel: { color: '#9ca3af', fontSize: 10 },
+                    axisLine: { show: false },
+                    splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+                },
+                series: [{
+                    type: 'bar',
+                    data: chartData.map(d => ({
+                        value: d.value,
+                        itemStyle: {
+                            color: d.isTarget 
+                                ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                    { offset: 0, color: '#f97316' },
+                                    { offset: 1, color: '#ea580c' }
+                                  ])
+                                : new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                    { offset: 0, color: '#4b5563' },
+                                    { offset: 1, color: '#374151' }
+                                  ]),
+                            borderRadius: [4, 4, 0, 0]
+                        },
+                        emphasis: {
+                            itemStyle: {
+                                color: d.isTarget 
+                                    ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                        { offset: 0, color: '#fb923c' },
+                                        { offset: 1, color: '#f97316' }
+                                      ])
+                                    : new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                        { offset: 0, color: '#6b7280' },
+                                        { offset: 1, color: '#4b5563' }
+                                      ])
+                            }
+                        }
+                    })),
+                    barWidth: '60%',
+                    label: {
+                        show: true,
+                        position: 'top',
+                        color: '#9ca3af',
+                        fontSize: 10,
+                        formatter: function(params) {
+                            const d = chartData[params.dataIndex];
+                            const prefix = d.isTarget ? '★ ' : '';
+                            return prefix + params.value + config.suffix;
+                        }
+                    }
+                }]
+            };
+            
+            industryBarChartInstance.setOption(option);
+            
+            // 响应式
+            window.addEventListener('resize', () => {
+                if (industryBarChartInstance) {
+                    industryBarChartInstance.resize();
+                }
+            });
+        }
+        
+        // 切换柱状图指标
+        function switchIndustryBarChart(metricKey) {
+            // 更新Tab样式
+            const tabs = document.querySelectorAll('#industryBarChartTabs button');
+            tabs.forEach(tab => {
+                if (tab.getAttribute('data-metric') === metricKey) {
+                    tab.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-600/30 text-orange-400 border border-orange-600/50 transition hover:bg-orange-600/40';
+                } else {
+                    tab.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/50 text-gray-400 border border-gray-600/50 transition hover:bg-gray-700';
+                }
+            });
+            
+            // 更新图表
+            if (window.industryComparisonData) {
+                initIndustryBarChart(window.industryComparisonData, metricKey);
+            }
         }
         
         // 加载AI深度分析（异步）
