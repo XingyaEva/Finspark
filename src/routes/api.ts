@@ -6,6 +6,7 @@ import { createTushareService } from '../services/tushare';
 import { createStockDBService } from '../services/stockdb';
 import { createReportsService } from '../services/reports';
 import { createComicService } from '../services/comic';
+import { createDataSyncService } from '../services/dataSync';
 import { createOrchestrator } from '../agents/orchestrator';
 import { AGENT_PROMPTS } from '../agents/prompts';
 import { optionalAuthMiddleware } from '../middleware/auth';
@@ -1088,6 +1089,432 @@ api.get('/stock/hot', async (c) => {
   ];
 
   return c.json({ success: true, data: defaultHotStocks, source: 'fallback' });
+});
+
+// ============ 行业相关 API ============
+
+// 获取所有行业列表
+api.get('/stock/industries', async (c) => {
+  if (!c.env.DB) {
+    return c.json({ success: false, error: '数据库未配置' }, 503);
+  }
+
+  try {
+    const stockDB = createStockDBService({ db: c.env.DB });
+    const industries = await stockDB.getAllIndustries();
+    
+    return c.json({
+      success: true,
+      data: industries,
+      total: industries.length,
+    });
+  } catch (error) {
+    console.error('Get industries error:', error);
+    return c.json({ success: false, error: '获取行业列表失败' }, 500);
+  }
+});
+
+// 获取同行业所有股票
+api.get('/stock/by-industry/:industry', async (c) => {
+  const industry = decodeURIComponent(c.req.param('industry'));
+  const limit = parseInt(c.req.query('limit') || '50');
+
+  if (!industry) {
+    return c.json({ success: false, error: '请提供行业名称' }, 400);
+  }
+
+  if (!c.env.DB) {
+    return c.json({ success: false, error: '数据库未配置' }, 503);
+  }
+
+  try {
+    const stockDB = createStockDBService({ db: c.env.DB });
+    const stocks = await stockDB.getStocksByIndustry(industry, limit);
+    
+    return c.json({
+      success: true,
+      industry,
+      data: stocks,
+      total: stocks.length,
+    });
+  } catch (error) {
+    console.error('Get stocks by industry error:', error);
+    return c.json({ success: false, error: '获取行业股票失败' }, 500);
+  }
+});
+
+// 获取同行业对标公司（TOP5）
+api.get('/stock/industry-peers/:code', async (c) => {
+  const code = c.req.param('code');
+  const limit = parseInt(c.req.query('limit') || '5');
+
+  if (!code) {
+    return c.json({ success: false, error: '请提供股票代码' }, 400);
+  }
+
+  if (!c.env.DB) {
+    return c.json({ success: false, error: '数据库未配置' }, 503);
+  }
+
+  try {
+    const stockDB = createStockDBService({ db: c.env.DB });
+    const result = await stockDB.getIndustryPeers(code, limit);
+    
+    return c.json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    console.error('Get industry peers error:', error);
+    return c.json({ success: false, error: '获取同行业公司失败' }, 500);
+  }
+});
+
+// 同步同行业公司财务数据（用于行业对比）
+api.post('/stock/sync-industry-peers/:code', async (c) => {
+  const code = c.req.param('code');
+  
+  if (!code) {
+    return c.json({ success: false, error: '请提供股票代码' }, 400);
+  }
+
+  if (!c.env.DB || !c.env.TUSHARE_TOKEN) {
+    return c.json({ success: false, error: '数据服务未配置' }, 503);
+  }
+
+  try {
+    const stockDB = createStockDBService({ db: c.env.DB });
+    
+    // 获取同行业对标公司
+    const peersResult = await stockDB.getIndustryPeers(code, 5);
+    
+    if (!peersResult.targetStock || peersResult.peers.length === 0) {
+      return c.json({ success: false, error: '未找到同行业公司' }, 404);
+    }
+    
+    // 准备需要同步的股票代码列表（目标公司 + 对标公司）
+    const codesToSync = [
+      peersResult.targetStock.code,
+      ...peersResult.peers.map(p => p.code)
+    ];
+    
+    // 创建数据同步服务
+    const dataSync = createDataSyncService(c.env.DB, c.env.TUSHARE_TOKEN, c.env.CACHE);
+    
+    // 批量同步财务数据
+    const syncResult = await dataSync.syncIndustryPeersData(codesToSync);
+    
+    return c.json({
+      success: syncResult.success,
+      targetStock: peersResult.targetStock,
+      industry: peersResult.industry,
+      peersCount: peersResult.peers.length,
+      syncResult: {
+        totalStocks: syncResult.totalStocks,
+        syncedStocks: syncResult.syncedStocks,
+        details: syncResult.details
+      }
+    });
+  } catch (error) {
+    console.error('Sync industry peers data error:', error);
+    return c.json({ success: false, error: '同步行业数据失败' }, 500);
+  }
+});
+
+// 获取行业对比数据（从D1读取已同步的财务数据）
+api.get('/stock/industry-comparison/:code', async (c) => {
+  const code = c.req.param('code');
+  const period = c.req.query('period'); // 可选，指定报告期
+  
+  if (!code) {
+    return c.json({ success: false, error: '请提供股票代码' }, 400);
+  }
+
+  if (!c.env.DB || !c.env.TUSHARE_TOKEN) {
+    return c.json({ success: false, error: '数据服务未配置' }, 503);
+  }
+
+  try {
+    const stockDB = createStockDBService({ db: c.env.DB });
+    
+    // 获取同行业对标公司
+    const peersResult = await stockDB.getIndustryPeers(code, 5);
+    
+    if (!peersResult.targetStock) {
+      return c.json({ success: false, error: '未找到目标公司' }, 404);
+    }
+    
+    // 准备股票代码列表
+    const codesToCompare = [
+      peersResult.targetStock.code,
+      ...peersResult.peers.map(p => p.code)
+    ];
+    
+    // 创建数据同步服务获取对比数据
+    const dataSync = createDataSyncService(c.env.DB, c.env.TUSHARE_TOKEN, c.env.CACHE);
+    const comparisonData = await dataSync.getIndustryComparisonData(codesToCompare, period);
+    
+    // 计算行业平均值和排名
+    const metrics = calculateIndustryMetrics(comparisonData, peersResult.targetStock.code);
+    
+    return c.json({
+      success: true,
+      targetStock: peersResult.targetStock,
+      industry: peersResult.industry,
+      peers: peersResult.peers,
+      comparisonData,
+      metrics,
+    });
+  } catch (error) {
+    console.error('Get industry comparison error:', error);
+    return c.json({ success: false, error: '获取行业对比数据失败' }, 500);
+  }
+});
+
+// 计算行业指标（排名、平均值、对比分析）
+function calculateIndustryMetrics(
+  data: { income: Record<string, any>; balance: Record<string, any>; fina: Record<string, any> },
+  targetCode: string
+) {
+  const codes = Object.keys(data.fina);
+  
+  // 如果没有足够的数据，返回空
+  if (codes.length < 2) {
+    return { rankings: {}, averages: {}, comparisons: {} };
+  }
+  
+  // 定义要比较的核心指标
+  const finaMetrics = [
+    { key: 'grossprofit_margin', name: '毛利率', higherBetter: true },
+    { key: 'netprofit_margin', name: '净利率', higherBetter: true },
+    { key: 'roe', name: 'ROE', higherBetter: true },
+    { key: 'roa', name: 'ROA', higherBetter: true },
+    { key: 'debt_to_assets', name: '资产负债率', higherBetter: false },
+    { key: 'current_ratio', name: '流动比率', higherBetter: true },
+    { key: 'netprofit_yoy', name: '净利润同比', higherBetter: true },
+    { key: 'or_yoy', name: '营收同比', higherBetter: true },
+  ];
+  
+  const rankings: Record<string, { rank: number; total: number; value: number }> = {};
+  const averages: Record<string, number> = {};
+  const comparisons: Record<string, { target: number; avg: number; diff: number; status: string }> = {};
+  
+  for (const metric of finaMetrics) {
+    // 收集所有公司该指标的值
+    const values: Array<{ code: string; value: number }> = [];
+    let sum = 0;
+    let count = 0;
+    
+    for (const code of codes) {
+      const finaData = data.fina[code];
+      if (finaData && finaData[metric.key] !== null && finaData[metric.key] !== undefined) {
+        const val = parseFloat(finaData[metric.key]);
+        if (!isNaN(val)) {
+          values.push({ code, value: val });
+          sum += val;
+          count++;
+        }
+      }
+    }
+    
+    if (count > 0) {
+      // 计算平均值
+      averages[metric.key] = sum / count;
+      
+      // 排序计算排名
+      values.sort((a, b) => metric.higherBetter ? b.value - a.value : a.value - b.value);
+      
+      const targetEntry = values.find(v => v.code === targetCode);
+      if (targetEntry) {
+        const rank = values.findIndex(v => v.code === targetCode) + 1;
+        rankings[metric.key] = {
+          rank,
+          total: values.length,
+          value: targetEntry.value
+        };
+        
+        // 与行业平均对比
+        const diff = targetEntry.value - averages[metric.key];
+        let status = '一般';
+        if (metric.higherBetter) {
+          if (diff > averages[metric.key] * 0.2) status = '优秀';
+          else if (diff > 0) status = '良好';
+          else if (diff < -averages[metric.key] * 0.2) status = '较差';
+        } else {
+          if (diff < -averages[metric.key] * 0.2) status = '优秀';
+          else if (diff < 0) status = '良好';
+          else if (diff > averages[metric.key] * 0.2) status = '较差';
+        }
+        
+        comparisons[metric.key] = {
+          target: targetEntry.value,
+          avg: averages[metric.key],
+          diff,
+          status
+        };
+      }
+    }
+  }
+  
+  return { rankings, averages, comparisons };
+}
+
+// AI驱动的行业对比深度分析
+api.get('/analyze/industry-comparison/:code', async (c) => {
+  const code = c.req.param('code');
+  const forceRefresh = c.req.query('refresh') === 'true';
+  
+  if (!code) {
+    return c.json({ success: false, error: '请提供股票代码' }, 400);
+  }
+
+  if (!c.env.DB || !c.env.TUSHARE_TOKEN) {
+    return c.json({ success: false, error: '数据服务未配置' }, 503);
+  }
+  
+  if (!c.env.VECTORENGINE_API_KEY) {
+    return c.json({ success: false, error: 'AI分析服务未配置' }, 503);
+  }
+
+  try {
+    const cache = c.env.CACHE;
+    const cacheKey = `industry_comparison_analysis:${code}`;
+    
+    // 检查缓存（7天有效期）
+    if (cache && !forceRefresh) {
+      const cached = await cache.get(cacheKey, 'json');
+      if (cached) {
+        console.log(`[IndustryComparison] 缓存命中: ${code}`);
+        return c.json({
+          success: true,
+          fromCache: true,
+          ...(cached as Record<string, unknown>),
+        });
+      }
+    }
+    
+    const stockDB = createStockDBService({ db: c.env.DB });
+    
+    // 获取同行业对标公司
+    const peersResult = await stockDB.getIndustryPeers(code, 5);
+    
+    if (!peersResult.targetStock) {
+      return c.json({ success: false, error: '未找到目标公司' }, 404);
+    }
+    
+    // 准备股票代码列表
+    const codesToCompare = [
+      peersResult.targetStock.code,
+      ...peersResult.peers.map(p => p.code)
+    ];
+    
+    // 获取对比数据
+    const dataSync = createDataSyncService(c.env.DB, c.env.TUSHARE_TOKEN, c.env.CACHE);
+    
+    // 先确保数据已同步
+    await dataSync.syncIndustryPeersData(codesToCompare);
+    
+    // 获取对比数据
+    const comparisonData = await dataSync.getIndustryComparisonData(codesToCompare);
+    
+    // 计算基础指标
+    const metrics = calculateIndustryMetrics(comparisonData, peersResult.targetStock.code);
+    
+    // 使用VectorEngine进行深度分析
+    const vectorEngine = createVectorEngineService(c.env.VECTORENGINE_API_KEY);
+    
+    // 构建对比数据描述
+    const peersDataDescription = codesToCompare.map(stockCode => {
+      const income = comparisonData.income[stockCode];
+      const fina = comparisonData.fina[stockCode];
+      const peer = stockCode === peersResult.targetStock.code 
+        ? peersResult.targetStock 
+        : peersResult.peers.find(p => p.code === stockCode);
+      
+      return `
+【${peer?.name || stockCode}】(${stockCode})
+- 营业收入: ${income?.total_revenue ? (income.total_revenue / 100000000).toFixed(2) + '亿元' : '未知'}
+- 净利润: ${income?.n_income_attr_p ? (income.n_income_attr_p / 100000000).toFixed(2) + '亿元' : '未知'}
+- 毛利率: ${fina?.grossprofit_margin ? fina.grossprofit_margin.toFixed(2) + '%' : '未知'}
+- 净利率: ${fina?.netprofit_margin ? fina.netprofit_margin.toFixed(2) + '%' : '未知'}
+- ROE: ${fina?.roe ? fina.roe.toFixed(2) + '%' : '未知'}
+- ROA: ${fina?.roa ? fina.roa.toFixed(2) + '%' : '未知'}
+- 资产负债率: ${fina?.debt_to_assets ? fina.debt_to_assets.toFixed(2) + '%' : '未知'}
+- 流动比率: ${fina?.current_ratio ? fina.current_ratio.toFixed(2) : '未知'}
+- 营收同比: ${fina?.or_yoy ? fina.or_yoy.toFixed(2) + '%' : '未知'}
+- 净利润同比: ${fina?.netprofit_yoy ? fina.netprofit_yoy.toFixed(2) + '%' : '未知'}
+      `;
+    }).join('\n');
+    
+    const prompt = `
+## 分析对象
+目标公司：${peersResult.targetStock.name}（${peersResult.targetStock.code}）
+行业：${peersResult.industry}
+对标公司：${peersResult.peers.map(p => p.name).join('、')}
+
+## 对比数据
+${peersDataDescription}
+
+## 已计算的排名和对比
+${JSON.stringify(metrics, null, 2)}
+
+请基于以上数据进行深度行业对比分析。
+    `;
+    
+    // 调用AI进行深度分析
+    const aiAnalysis = await vectorEngine.analyzeFinancialReport(
+      AGENT_PROMPTS.INDUSTRY_COMPARISON
+        .replace('{targetCompany}', `${peersResult.targetStock.name}（${peersResult.targetStock.code}）`)
+        .replace('{industry}', peersResult.industry)
+        .replace('{peers}', peersResult.peers.map(p => `${p.name}（${p.code}）`).join('、'))
+        .replace('{comparisonData}', peersDataDescription),
+      prompt
+    );
+    
+    // 解析AI分析结果
+    let analysisResult: Record<string, unknown> = {};
+    try {
+      // 尝试提取JSON
+      const jsonMatch = aiAnalysis.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        analysisResult = JSON.parse(jsonMatch[0]);
+      }
+    } catch (e) {
+      console.warn('[IndustryComparison] JSON解析失败，使用原始响应');
+      analysisResult = { rawAnalysis: aiAnalysis };
+    }
+    
+    const result = {
+      targetStock: peersResult.targetStock,
+      industry: peersResult.industry,
+      peers: peersResult.peers,
+      metrics,
+      aiAnalysis: analysisResult,
+      generatedAt: new Date().toISOString(),
+    };
+    
+    // 缓存结果（7天）
+    if (cache) {
+      try {
+        await cache.put(cacheKey, JSON.stringify(result), { expirationTtl: 7 * 24 * 60 * 60 });
+      } catch (e) {
+        console.warn('[IndustryComparison] 缓存保存失败:', e);
+      }
+    }
+    
+    return c.json({
+      success: true,
+      fromCache: false,
+      ...result,
+    });
+  } catch (error) {
+    console.error('Industry comparison analysis error:', error);
+    return c.json({ 
+      success: false, 
+      error: '行业对比分析失败',
+      details: error instanceof Error ? error.message : '未知错误'
+    }, 500);
+  }
 });
 
 // ============ 趋势解读 API ============

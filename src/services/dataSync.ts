@@ -424,6 +424,143 @@ export class DataSyncService {
     
     return diffDays >= maxAgeDays;
   }
+  
+  /**
+   * 批量同步同行业公司财务数据（用于行业对比）
+   * @param stockCodes 需要同步的股票代码列表（通常是同行业TOP5）
+   * @returns 同步结果汇总
+   */
+  async syncIndustryPeersData(stockCodes: string[]): Promise<{
+    success: boolean;
+    totalStocks: number;
+    syncedStocks: number;
+    details: Array<{
+      code: string;
+      results: SyncResult[];
+    }>;
+  }> {
+    console.log(`[DataSync] 开始批量同步 ${stockCodes.length} 家公司财务数据`);
+    
+    const details: Array<{ code: string; results: SyncResult[] }> = [];
+    let syncedCount = 0;
+    
+    for (const code of stockCodes) {
+      try {
+        // 检查是否需要同步（1天内已同步则跳过）
+        const incomeNeedSync = await this.needsSync(code, 'income', 1);
+        const balanceNeedSync = await this.needsSync(code, 'balance', 1);
+        const finaNeedSync = await this.needsSync(code, 'fina', 1);
+        
+        const results: SyncResult[] = [];
+        
+        // 仅同步需要更新的数据类型
+        if (incomeNeedSync) {
+          results.push(await this.syncIncomeStatement(code));
+        } else {
+          results.push({ success: true, dataType: 'income', recordsCount: 0, message: '已是最新' });
+        }
+        
+        if (balanceNeedSync) {
+          results.push(await this.syncBalanceSheet(code));
+        } else {
+          results.push({ success: true, dataType: 'balance', recordsCount: 0, message: '已是最新' });
+        }
+        
+        if (finaNeedSync) {
+          results.push(await this.syncFinaIndicator(code));
+        } else {
+          results.push({ success: true, dataType: 'fina', recordsCount: 0, message: '已是最新' });
+        }
+        
+        details.push({ code, results });
+        syncedCount++;
+        
+        console.log(`[DataSync] 完成 ${code} 同步 (${syncedCount}/${stockCodes.length})`);
+        
+        // 避免API限流，每个请求间隔500ms
+        if (stockCodes.indexOf(code) < stockCodes.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        
+      } catch (error) {
+        console.error(`[DataSync] 同步 ${code} 失败:`, error);
+        details.push({
+          code,
+          results: [{
+            success: false,
+            dataType: 'all',
+            recordsCount: 0,
+            message: error instanceof Error ? error.message : '未知错误'
+          }]
+        });
+      }
+    }
+    
+    return {
+      success: syncedCount === stockCodes.length,
+      totalStocks: stockCodes.length,
+      syncedStocks: syncedCount,
+      details
+    };
+  }
+  
+  /**
+   * 获取行业对比财务数据（从D1数据库读取）
+   * @param stockCodes 股票代码列表
+   * @param period 报告期（如 '20231231'），可选，默认获取最新
+   */
+  async getIndustryComparisonData(stockCodes: string[], period?: string): Promise<{
+    income: Record<string, any>;
+    balance: Record<string, any>;
+    fina: Record<string, any>;
+  }> {
+    const income: Record<string, any> = {};
+    const balance: Record<string, any> = {};
+    const fina: Record<string, any> = {};
+    
+    for (const code of stockCodes) {
+      // 获取利润表数据（最新一期或指定期）
+      const incomeQuery = period
+        ? `SELECT * FROM income_statements WHERE ts_code = ? AND end_date = ? ORDER BY ann_date DESC LIMIT 1`
+        : `SELECT * FROM income_statements WHERE ts_code = ? ORDER BY end_date DESC, ann_date DESC LIMIT 1`;
+      
+      const incomeResult = period
+        ? await this.db.prepare(incomeQuery).bind(code, period).first()
+        : await this.db.prepare(incomeQuery).bind(code).first();
+      
+      if (incomeResult) {
+        income[code] = incomeResult;
+      }
+      
+      // 获取资产负债表数据
+      const balanceQuery = period
+        ? `SELECT * FROM balance_sheets WHERE ts_code = ? AND end_date = ? ORDER BY ann_date DESC LIMIT 1`
+        : `SELECT * FROM balance_sheets WHERE ts_code = ? ORDER BY end_date DESC, ann_date DESC LIMIT 1`;
+      
+      const balanceResult = period
+        ? await this.db.prepare(balanceQuery).bind(code, period).first()
+        : await this.db.prepare(balanceQuery).bind(code).first();
+      
+      if (balanceResult) {
+        balance[code] = balanceResult;
+      }
+      
+      // 获取财务指标数据
+      const finaQuery = period
+        ? `SELECT * FROM fina_indicators WHERE ts_code = ? AND end_date = ? ORDER BY ann_date DESC LIMIT 1`
+        : `SELECT * FROM fina_indicators WHERE ts_code = ? ORDER BY end_date DESC, ann_date DESC LIMIT 1`;
+      
+      const finaResult = period
+        ? await this.db.prepare(finaQuery).bind(code, period).first()
+        : await this.db.prepare(finaQuery).bind(code).first();
+      
+      if (finaResult) {
+        fina[code] = finaResult;
+      }
+    }
+    
+    return { income, balance, fina };
+  }
 }
 
 export function createDataSyncService(db: D1Database, tushareToken: string, cache?: KVNamespace) {

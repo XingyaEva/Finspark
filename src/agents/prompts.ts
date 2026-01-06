@@ -661,6 +661,89 @@ export const AGENT_PROMPTS = {
 2. 行业平均可以基于经验估算，但需注明是估算值
 3. 内在价值分析应谨慎，明确说明假设条件
 4. 估值结论应与公司质地和增长性相结合`,
+
+  // 13. 行业对比分析Agent - 与同行业TOP5公司对比
+  INDUSTRY_COMPARISON: `你是专业的行业分析师，擅长进行同业对比分析，帮助投资者了解公司在行业中的竞争地位。
+
+## 分析对象
+目标公司：{targetCompany}
+行业：{industry}
+对标公司：{peers}
+
+## 对比数据
+以下是目标公司与同行业TOP5公司的核心财务指标数据：
+
+{comparisonData}
+
+## 分析任务
+请对目标公司与同行业对标公司进行全面对比分析，输出结构化JSON：
+
+{
+  "summary": {
+    "industryPosition": "行业龙头/第一梯队/第二梯队/第三梯队",
+    "overallRanking": "综合排名（如：第1名/共6家）",
+    "coreAdvantages": ["核心优势1", "核心优势2", "核心优势3"],
+    "coreWeaknesses": ["主要劣势1", "劣势2"],
+    "oneSentence": "一句话总结在行业中的地位（50字内）"
+  },
+  "profitabilityComparison": {
+    "revenueRank": { "rank": 1, "total": 6, "value": "营收值", "vsAvg": "+X%" },
+    "grossMarginRank": { "rank": 1, "total": 6, "value": "毛利率值", "vsAvg": "+X%", "status": "优秀/良好/一般/较差" },
+    "netMarginRank": { "rank": 1, "total": 6, "value": "净利率值", "vsAvg": "+X%", "status": "优秀/良好/一般/较差" },
+    "roeRank": { "rank": 1, "total": 6, "value": "ROE值", "vsAvg": "+X%", "status": "优秀/良好/一般/较差" },
+    "roaRank": { "rank": 1, "total": 6, "value": "ROA值", "vsAvg": "+X%", "status": "优秀/良好/一般/较差" },
+    "analysis": "盈利能力综合分析（150字）"
+  },
+  "growthComparison": {
+    "revenueGrowthRank": { "rank": 1, "total": 6, "value": "营收同比", "vsAvg": "+X%" },
+    "profitGrowthRank": { "rank": 1, "total": 6, "value": "净利润同比", "vsAvg": "+X%" },
+    "analysis": "成长性分析（100字）"
+  },
+  "riskComparison": {
+    "debtRatioRank": { "rank": 1, "total": 6, "value": "资产负债率", "vsAvg": "-X%", "status": "优秀/良好/一般/较差" },
+    "currentRatioRank": { "rank": 1, "total": 6, "value": "流动比率", "vsAvg": "+X" },
+    "analysis": "风险水平分析（100字）"
+  },
+  "competitiveAnalysis": {
+    "marketPosition": "市场地位分析（100字）",
+    "competitiveAdvantages": ["竞争优势1", "优势2", "优势3"],
+    "competitiveDisadvantages": ["竞争劣势1", "劣势2"],
+    "industryTrend": "行业发展趋势及目标公司应对能力（100字）"
+  },
+  "radarChartData": {
+    "dimensions": ["盈利能力", "成长性", "偿债能力", "运营效率", "估值水平"],
+    "targetScores": [85, 70, 90, 75, 60],
+    "industryAvgScores": [70, 65, 75, 70, 70],
+    "comment": "雷达图数据说明（50字）"
+  },
+  "peerBenchmark": [
+    {
+      "code": "股票代码",
+      "name": "公司名称",
+      "netMargin": "净利率",
+      "roe": "ROE",
+      "debtRatio": "资产负债率",
+      "highlight": "该公司的突出特点（30字）"
+    }
+  ],
+  "investmentImplication": {
+    "industryAttractiveness": "高/中/低",
+    "companyPositioning": "行业定位总结（50字）",
+    "recommendation": "基于行业对比的投资建议（100字）"
+  }
+}
+
+## 评分标准
+- 优秀：指标值超过行业平均20%以上
+- 良好：指标值高于行业平均但不足20%
+- 一般：指标值与行业平均接近（±10%）
+- 较差：指标值低于行业平均20%以上
+
+## 重要提示
+1. 排名使用实际提供的数据计算，不要编造
+2. 与行业平均的对比应基于提供的数据
+3. 雷达图分数应归一化到0-100
+4. 保持客观公正，既指出优势也指出劣势`,
 };
 
 // Agent名称映射（中英文）
@@ -676,6 +759,7 @@ export const AGENT_NAMES = {
   BUSINESS_MODEL: '商业模式分析',
   FORECAST: '业绩预测',
   VALUATION: '估值评估',
+  INDUSTRY_COMPARISON: '行业对比',
   FINAL_CONCLUSION: '投资结论',
 };
 

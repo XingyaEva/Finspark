@@ -584,6 +584,139 @@ export class StockDBService {
       return { updated, errors };
     }
   }
+
+  /**
+   * 获取同行业的所有股票
+   * @param industry 行业名称
+   * @param limit 限制数量
+   */
+  async getStocksByIndustry(industry: string, limit: number = 50): Promise<StockSearchResult[]> {
+    try {
+      const results = await this.db.prepare(`
+        SELECT ts_code, name, industry, market
+        FROM stocks
+        WHERE list_status = 'L' AND industry = ?
+        ORDER BY is_hot DESC, search_count DESC
+        LIMIT ?
+      `).bind(industry, limit).all<{
+        ts_code: string;
+        name: string;
+        industry: string | null;
+        market: string | null;
+      }>();
+
+      return (results.results || []).map(r => ({
+        code: r.ts_code,
+        name: r.name,
+        industry: r.industry,
+        market: r.market,
+        source: 'local' as const,
+      }));
+    } catch (error) {
+      console.error('Get stocks by industry error:', error);
+      return [];
+    }
+  }
+
+  /**
+   * 获取指定股票的同行业对标公司（按市值/热度排序的TOP N）
+   * @param tsCode 股票代码
+   * @param limit 返回数量（默认5）
+   */
+  async getIndustryPeers(tsCode: string, limit: number = 5): Promise<{
+    targetStock: StockSearchResult | null;
+    industry: string | null;
+    peers: StockSearchResult[];
+  }> {
+    try {
+      // 1. 获取目标股票信息
+      const targetResult = await this.db.prepare(`
+        SELECT ts_code, name, industry, market
+        FROM stocks
+        WHERE ts_code = ?
+      `).bind(tsCode).first<{
+        ts_code: string;
+        name: string;
+        industry: string | null;
+        market: string | null;
+      }>();
+
+      if (!targetResult || !targetResult.industry) {
+        return {
+          targetStock: targetResult ? {
+            code: targetResult.ts_code,
+            name: targetResult.name,
+            industry: targetResult.industry,
+            market: targetResult.market,
+            source: 'local' as const,
+          } : null,
+          industry: targetResult?.industry || null,
+          peers: [],
+        };
+      }
+
+      // 2. 获取同行业其他公司（排除自己，按热度排序）
+      const peersResult = await this.db.prepare(`
+        SELECT ts_code, name, industry, market
+        FROM stocks
+        WHERE list_status = 'L' 
+          AND industry = ? 
+          AND ts_code != ?
+        ORDER BY is_hot DESC, search_count DESC
+        LIMIT ?
+      `).bind(targetResult.industry, tsCode, limit).all<{
+        ts_code: string;
+        name: string;
+        industry: string | null;
+        market: string | null;
+      }>();
+
+      return {
+        targetStock: {
+          code: targetResult.ts_code,
+          name: targetResult.name,
+          industry: targetResult.industry,
+          market: targetResult.market,
+          source: 'local' as const,
+        },
+        industry: targetResult.industry,
+        peers: (peersResult.results || []).map(r => ({
+          code: r.ts_code,
+          name: r.name,
+          industry: r.industry,
+          market: r.market,
+          source: 'local' as const,
+        })),
+      };
+    } catch (error) {
+      console.error('Get industry peers error:', error);
+      return {
+        targetStock: null,
+        industry: null,
+        peers: [],
+      };
+    }
+  }
+
+  /**
+   * 获取所有行业列表
+   */
+  async getAllIndustries(): Promise<{ industry: string; count: number }[]> {
+    try {
+      const results = await this.db.prepare(`
+        SELECT industry, COUNT(*) as count
+        FROM stocks
+        WHERE list_status = 'L' AND industry IS NOT NULL AND industry != ''
+        GROUP BY industry
+        ORDER BY count DESC
+      `).all<{ industry: string; count: number }>();
+
+      return results.results || [];
+    } catch (error) {
+      console.error('Get all industries error:', error);
+      return [];
+    }
+  }
 }
 
 /**

@@ -1173,6 +1173,96 @@ app.get('/analysis', (c) => {
 
                 <!-- 关键要点已整合到投资建议摘要中 -->
 
+                <!-- 行业对比分析面板 -->
+                <div id="industryComparisonCard" class="card rounded-xl p-6 mb-6 border-l-4 border-orange-500 bg-gradient-to-br from-gray-900 to-gray-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold gold-text">
+                            <i class="fas fa-chart-bar mr-2"></i>行业对比分析
+                        </h2>
+                        <div class="flex items-center gap-3">
+                            <span id="industryName" class="px-3 py-1 bg-orange-600/20 text-orange-400 rounded-full text-sm"></span>
+                            <button id="refreshIndustryBtn" class="btn-outline px-3 py-1 rounded-lg text-sm" onclick="loadIndustryComparison()">
+                                <i class="fas fa-sync-alt mr-1"></i>刷新
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- 加载状态 -->
+                    <div id="industryComparisonLoading" class="text-center py-8 text-gray-500">
+                        <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+                        <div>正在加载行业对比数据...</div>
+                    </div>
+                    
+                    <!-- 行业对比内容 -->
+                    <div id="industryComparisonContent" class="hidden">
+                        <!-- 行业地位摘要 -->
+                        <div id="industryPositionSummary" class="mb-6 p-4 bg-orange-900/20 border border-orange-600/30 rounded-lg">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-orange-400 font-semibold">
+                                    <i class="fas fa-trophy mr-2"></i>行业地位
+                                </span>
+                                <span id="industryRankBadge" class="px-3 py-1 rounded-full text-sm font-bold"></span>
+                            </div>
+                            <p id="industryPositionDesc" class="text-gray-300 text-sm"></p>
+                        </div>
+                        
+                        <!-- 核心指标对比表格 -->
+                        <div class="mb-6">
+                            <h3 class="text-md font-semibold text-orange-400 mb-3">
+                                <i class="fas fa-table mr-2"></i>核心指标排名
+                            </h3>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-sm">
+                                    <thead>
+                                        <tr class="border-b border-gray-700">
+                                            <th class="text-left py-2 px-3 text-gray-400">指标</th>
+                                            <th class="text-right py-2 px-3 text-gray-400">本公司</th>
+                                            <th class="text-right py-2 px-3 text-gray-400">行业均值</th>
+                                            <th class="text-right py-2 px-3 text-gray-400">排名</th>
+                                            <th class="text-center py-2 px-3 text-gray-400">评价</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="industryMetricsTable">
+                                        <!-- 动态填充 -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        
+                        <!-- 雷达图对比 -->
+                        <div class="grid md:grid-cols-2 gap-6 mb-6">
+                            <div>
+                                <h3 class="text-md font-semibold text-orange-400 mb-3">
+                                    <i class="fas fa-chart-radar mr-2"></i>综合能力雷达图
+                                </h3>
+                                <div id="industryRadarChart" class="h-64 bg-gray-800/30 rounded-lg"></div>
+                            </div>
+                            <div>
+                                <h3 class="text-md font-semibold text-orange-400 mb-3">
+                                    <i class="fas fa-building mr-2"></i>对标公司一览
+                                </h3>
+                                <div id="peersList" class="space-y-2">
+                                    <!-- 动态填充 -->
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- AI深度分析（可展开） -->
+                        <details class="group">
+                            <summary class="cursor-pointer px-4 py-2 bg-gradient-to-r from-orange-600/20 to-orange-500/10 border border-orange-600/50 rounded-lg hover:from-orange-600/30 hover:to-orange-500/20 transition-all flex items-center justify-between">
+                                <span class="flex items-center text-orange-400 font-semibold">
+                                    <i class="fas fa-brain mr-2"></i>
+                                    AI深度行业分析
+                                </span>
+                                <i class="fas fa-chevron-down group-open:rotate-180 transition-transform text-orange-500"></i>
+                            </summary>
+                            <div id="industryAIAnalysis" class="mt-4 space-y-4 border-t border-gray-700 pt-4 text-sm text-gray-300">
+                                <!-- AI分析内容动态填充 -->
+                            </div>
+                        </details>
+                    </div>
+                </div>
+
                 <!-- 漫画展示区域 -->
                 <div id="comicSection" class="card rounded-xl p-6 mt-6 hidden">
                     <h3 class="text-lg font-semibold gold-text mb-4">
@@ -2848,6 +2938,397 @@ app.get('/analysis', (c) => {
             }
         }
         
+        // ========== 行业对比分析 ==========
+        let currentIndustryComparisonCode = null;
+        
+        // 加载行业对比数据
+        async function loadIndustryComparison(companyCode) {
+            if (!companyCode) {
+                console.warn('[IndustryComparison] No company code provided');
+                return;
+            }
+            
+            currentIndustryComparisonCode = companyCode;
+            
+            // 显示加载状态
+            document.getElementById('industryComparisonLoading').classList.remove('hidden');
+            document.getElementById('industryComparisonContent').classList.add('hidden');
+            
+            try {
+                console.log('[IndustryComparison] Loading data for:', companyCode);
+                
+                // 先获取基础对比数据（快速返回）
+                const basicResponse = await fetch(\`/api/stock/industry-comparison/\${companyCode}\`);
+                const basicData = await basicResponse.json();
+                
+                if (basicData.success) {
+                    console.log('[IndustryComparison] Basic data loaded');
+                    renderIndustryComparison(basicData);
+                    
+                    // 设置行业名称
+                    document.getElementById('industryName').textContent = basicData.industry || '未知';
+                    
+                    // 异步加载AI深度分析
+                    loadIndustryAIAnalysis(companyCode);
+                } else {
+                    console.warn('[IndustryComparison] Failed:', basicData.error);
+                    showIndustryComparisonError(basicData.error || '加载失败');
+                }
+            } catch (error) {
+                console.error('[IndustryComparison] Error:', error);
+                showIndustryComparisonError('网络错误，请稍后重试');
+            }
+        }
+        
+        // 渲染行业对比数据
+        function renderIndustryComparison(data) {
+            document.getElementById('industryComparisonLoading').classList.add('hidden');
+            document.getElementById('industryComparisonContent').classList.remove('hidden');
+            
+            const { targetStock, industry, peers, metrics } = data;
+            const { rankings, averages, comparisons } = metrics || {};
+            
+            // 行业地位摘要
+            const positionSummary = document.getElementById('industryPositionSummary');
+            const rankBadge = document.getElementById('industryRankBadge');
+            const positionDesc = document.getElementById('industryPositionDesc');
+            
+            // 计算综合排名
+            let avgRank = 0;
+            let rankCount = 0;
+            Object.values(rankings || {}).forEach(r => {
+                if (r && r.rank) {
+                    avgRank += r.rank;
+                    rankCount++;
+                }
+            });
+            avgRank = rankCount > 0 ? (avgRank / rankCount).toFixed(1) : '--';
+            
+            let positionClass = 'bg-gray-600 text-gray-200';
+            let positionText = '行业一般';
+            if (avgRank !== '--') {
+                const avgRankNum = parseFloat(avgRank);
+                if (avgRankNum <= 1.5) {
+                    positionClass = 'bg-yellow-500 text-black';
+                    positionText = '行业龙头';
+                } else if (avgRankNum <= 2.5) {
+                    positionClass = 'bg-blue-500 text-white';
+                    positionText = '第一梯队';
+                } else if (avgRankNum <= 3.5) {
+                    positionClass = 'bg-green-500 text-white';
+                    positionText = '第二梯队';
+                } else {
+                    positionClass = 'bg-gray-500 text-white';
+                    positionText = '第三梯队';
+                }
+            }
+            
+            rankBadge.textContent = positionText;
+            rankBadge.className = \`px-3 py-1 rounded-full text-sm font-bold \${positionClass}\`;
+            
+            // 生成描述
+            const excellentMetrics = Object.entries(comparisons || {}).filter(([k, v]) => v.status === '优秀').length;
+            const totalPeers = (peers || []).length + 1;
+            positionDesc.textContent = \`\${targetStock?.name || '本公司'} 在 \${industry || '本行业'} \${totalPeers} 家主要公司中，综合排名约第 \${avgRank} 位，共有 \${excellentMetrics} 项核心指标领先行业平均水平。\`;
+            
+            // 指标对比表格
+            const metricsTable = document.getElementById('industryMetricsTable');
+            const metricsConfig = [
+                { key: 'netprofit_margin', name: '净利率', suffix: '%' },
+                { key: 'grossprofit_margin', name: '毛利率', suffix: '%' },
+                { key: 'roe', name: 'ROE', suffix: '%' },
+                { key: 'roa', name: 'ROA', suffix: '%' },
+                { key: 'debt_to_assets', name: '资产负债率', suffix: '%' },
+                { key: 'current_ratio', name: '流动比率', suffix: '' },
+                { key: 'netprofit_yoy', name: '净利润同比', suffix: '%' },
+                { key: 'or_yoy', name: '营收同比', suffix: '%' },
+            ];
+            
+            metricsTable.innerHTML = metricsConfig.map(m => {
+                const r = rankings?.[m.key] || {};
+                const c = comparisons?.[m.key] || {};
+                const avg = averages?.[m.key];
+                
+                const statusColors = {
+                    '优秀': 'bg-green-500/20 text-green-400',
+                    '良好': 'bg-blue-500/20 text-blue-400',
+                    '一般': 'bg-gray-500/20 text-gray-400',
+                    '较差': 'bg-red-500/20 text-red-400',
+                };
+                const statusClass = statusColors[c.status] || 'bg-gray-500/20 text-gray-400';
+                
+                return \`
+                    <tr class="border-b border-gray-700/50 hover:bg-gray-800/30">
+                        <td class="py-2 px-3 text-gray-300">\${m.name}</td>
+                        <td class="text-right py-2 px-3 text-white font-semibold">\${r.value !== undefined ? r.value.toFixed(2) + m.suffix : '--'}</td>
+                        <td class="text-right py-2 px-3 text-gray-400">\${avg !== undefined ? avg.toFixed(2) + m.suffix : '--'}</td>
+                        <td class="text-right py-2 px-3 text-orange-400 font-semibold">\${r.rank || '--'}/\${r.total || '--'}</td>
+                        <td class="text-center py-2 px-3">
+                            <span class="px-2 py-0.5 rounded text-xs font-semibold \${statusClass}">\${c.status || '--'}</span>
+                        </td>
+                    </tr>
+                \`;
+            }).join('');
+            
+            // 对标公司列表
+            const peersList = document.getElementById('peersList');
+            peersList.innerHTML = (peers || []).map((peer, idx) => {
+                const peerFina = data.comparisonData?.fina?.[peer.code] || {};
+                return \`
+                    <div class="flex items-center justify-between p-2 bg-gray-800/40 rounded-lg hover:bg-gray-800/60 transition">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-orange-600/30 text-orange-400 text-xs flex items-center justify-center font-bold">\${idx + 2}</span>
+                            <span class="text-gray-200">\${peer.name}</span>
+                            <span class="text-xs text-gray-500">\${peer.code}</span>
+                        </div>
+                        <div class="text-right text-xs text-gray-400">
+                            <span class="mr-3">净利率: \${peerFina.netprofit_margin?.toFixed(1) || '--'}%</span>
+                            <span>ROE: \${peerFina.roe?.toFixed(1) || '--'}%</span>
+                        </div>
+                    </div>
+                \`;
+            }).join('');
+            
+            // 初始化雷达图
+            initIndustryRadarChart(data);
+        }
+        
+        // 初始化行业对比雷达图
+        function initIndustryRadarChart(data) {
+            const chartDom = document.getElementById('industryRadarChart');
+            if (!chartDom || typeof echarts === 'undefined') return;
+            
+            const chart = echarts.init(chartDom, 'dark');
+            
+            const { comparisons, averages } = data.metrics || {};
+            
+            // 计算各维度得分（归一化到0-100）
+            const dimensions = ['盈利能力', '成长性', '偿债能力', '运营效率', '行业地位'];
+            
+            // 基于实际指标计算得分
+            const targetScores = [];
+            const avgScores = [];
+            
+            // 盈利能力 (净利率 + ROE)
+            const profitScore = calculateDimensionScore(comparisons, ['netprofit_margin', 'roe']);
+            targetScores.push(profitScore);
+            avgScores.push(60);
+            
+            // 成长性 (营收同比 + 净利润同比)
+            const growthScore = calculateDimensionScore(comparisons, ['or_yoy', 'netprofit_yoy']);
+            targetScores.push(growthScore);
+            avgScores.push(60);
+            
+            // 偿债能力 (资产负债率反向 + 流动比率)
+            const debtScore = calculateDimensionScore(comparisons, ['debt_to_assets', 'current_ratio']);
+            targetScores.push(debtScore);
+            avgScores.push(60);
+            
+            // 运营效率 (毛利率 + ROA)
+            const efficiencyScore = calculateDimensionScore(comparisons, ['grossprofit_margin', 'roa']);
+            targetScores.push(efficiencyScore);
+            avgScores.push(60);
+            
+            // 行业地位 (综合排名)
+            const rankings = data.metrics?.rankings || {};
+            let avgRank = 0;
+            let rankCount = 0;
+            Object.values(rankings).forEach(r => {
+                if (r && r.rank && r.total) {
+                    avgRank += (r.total - r.rank + 1) / r.total * 100;
+                    rankCount++;
+                }
+            });
+            targetScores.push(rankCount > 0 ? Math.round(avgRank / rankCount) : 50);
+            avgScores.push(60);
+            
+            const option = {
+                backgroundColor: 'transparent',
+                legend: {
+                    data: [data.targetStock?.name || '本公司', '行业均值'],
+                    bottom: 0,
+                    textStyle: { color: '#9ca3af', fontSize: 11 }
+                },
+                radar: {
+                    indicator: dimensions.map(d => ({ name: d, max: 100 })),
+                    shape: 'polygon',
+                    splitNumber: 4,
+                    axisName: { color: '#9ca3af', fontSize: 11 },
+                    splitArea: { areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.05)'] } },
+                    splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
+                    axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+                },
+                series: [{
+                    type: 'radar',
+                    data: [
+                        {
+                            value: targetScores,
+                            name: data.targetStock?.name || '本公司',
+                            symbol: 'circle',
+                            symbolSize: 6,
+                            lineStyle: { color: '#f97316', width: 2 },
+                            areaStyle: { color: 'rgba(249, 115, 22, 0.3)' },
+                            itemStyle: { color: '#f97316' }
+                        },
+                        {
+                            value: avgScores,
+                            name: '行业均值',
+                            symbol: 'circle',
+                            symbolSize: 4,
+                            lineStyle: { color: '#6b7280', width: 1, type: 'dashed' },
+                            areaStyle: { color: 'rgba(107, 114, 128, 0.1)' },
+                            itemStyle: { color: '#6b7280' }
+                        }
+                    ]
+                }]
+            };
+            
+            chart.setOption(option);
+            
+            // 响应式
+            window.addEventListener('resize', () => chart.resize());
+        }
+        
+        // 计算维度得分
+        function calculateDimensionScore(comparisons, keys) {
+            if (!comparisons) return 50;
+            
+            let totalScore = 0;
+            let count = 0;
+            
+            keys.forEach(key => {
+                const c = comparisons[key];
+                if (c && c.status) {
+                    const scores = { '优秀': 90, '良好': 75, '一般': 55, '较差': 35 };
+                    totalScore += scores[c.status] || 50;
+                    count++;
+                }
+            });
+            
+            return count > 0 ? Math.round(totalScore / count) : 50;
+        }
+        
+        // 加载AI深度分析（异步）
+        async function loadIndustryAIAnalysis(companyCode) {
+            const aiAnalysisDiv = document.getElementById('industryAIAnalysis');
+            aiAnalysisDiv.innerHTML = '<div class="text-center py-4 text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>AI正在进行深度行业分析...</div>';
+            
+            try {
+                const response = await fetch(\`/api/analyze/industry-comparison/\${companyCode}\`);
+                const data = await response.json();
+                
+                if (data.success && data.aiAnalysis) {
+                    renderIndustryAIAnalysis(data.aiAnalysis);
+                } else {
+                    aiAnalysisDiv.innerHTML = '<div class="text-center py-4 text-gray-500">AI分析暂不可用</div>';
+                }
+            } catch (error) {
+                console.error('[IndustryAIAnalysis] Error:', error);
+                aiAnalysisDiv.innerHTML = '<div class="text-center py-4 text-red-400">AI分析加载失败</div>';
+            }
+        }
+        
+        // 渲染AI深度分析
+        function renderIndustryAIAnalysis(analysis) {
+            const aiAnalysisDiv = document.getElementById('industryAIAnalysis');
+            
+            // 处理可能的格式
+            const summary = analysis.summary || {};
+            const profitability = analysis.profitabilityComparison || {};
+            const competitive = analysis.competitiveAnalysis || {};
+            const implication = analysis.investmentImplication || {};
+            
+            let html = '';
+            
+            // 核心优势
+            if (summary.coreAdvantages && summary.coreAdvantages.length > 0) {
+                html += \`
+                    <div class="mb-4">
+                        <h4 class="text-orange-400 font-semibold mb-2"><i class="fas fa-star mr-2"></i>核心优势</h4>
+                        <ul class="list-disc list-inside space-y-1 text-gray-300">
+                            \${summary.coreAdvantages.map(a => \`<li>\${a}</li>\`).join('')}
+                        </ul>
+                    </div>
+                \`;
+            }
+            
+            // 主要劣势
+            if (summary.coreWeaknesses && summary.coreWeaknesses.length > 0) {
+                html += \`
+                    <div class="mb-4">
+                        <h4 class="text-red-400 font-semibold mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>潜在不足</h4>
+                        <ul class="list-disc list-inside space-y-1 text-gray-300">
+                            \${summary.coreWeaknesses.map(w => \`<li>\${w}</li>\`).join('')}
+                        </ul>
+                    </div>
+                \`;
+            }
+            
+            // 盈利能力分析
+            if (profitability.analysis) {
+                html += \`
+                    <div class="mb-4">
+                        <h4 class="text-blue-400 font-semibold mb-2"><i class="fas fa-chart-line mr-2"></i>盈利能力分析</h4>
+                        <p class="text-gray-300">\${profitability.analysis}</p>
+                    </div>
+                \`;
+            }
+            
+            // 竞争优势
+            if (competitive.competitiveAdvantages && competitive.competitiveAdvantages.length > 0) {
+                html += \`
+                    <div class="mb-4">
+                        <h4 class="text-green-400 font-semibold mb-2"><i class="fas fa-shield-alt mr-2"></i>竞争优势</h4>
+                        <ul class="list-disc list-inside space-y-1 text-gray-300">
+                            \${competitive.competitiveAdvantages.map(a => \`<li>\${a}</li>\`).join('')}
+                        </ul>
+                    </div>
+                \`;
+            }
+            
+            // 行业趋势
+            if (competitive.industryTrend) {
+                html += \`
+                    <div class="mb-4">
+                        <h4 class="text-purple-400 font-semibold mb-2"><i class="fas fa-trending-up mr-2"></i>行业趋势</h4>
+                        <p class="text-gray-300">\${competitive.industryTrend}</p>
+                    </div>
+                \`;
+            }
+            
+            // 投资建议
+            if (implication.recommendation) {
+                html += \`
+                    <div class="p-3 bg-orange-900/20 border border-orange-600/30 rounded-lg">
+                        <h4 class="text-orange-400 font-semibold mb-2"><i class="fas fa-lightbulb mr-2"></i>投资建议</h4>
+                        <p class="text-gray-200">\${implication.recommendation}</p>
+                    </div>
+                \`;
+            }
+            
+            // 如果是原始分析文本
+            if (analysis.rawAnalysis) {
+                html = \`<div class="text-gray-300 whitespace-pre-wrap">\${analysis.rawAnalysis}</div>\`;
+            }
+            
+            aiAnalysisDiv.innerHTML = html || '<div class="text-center py-4 text-gray-500">暂无详细分析</div>';
+        }
+        
+        // 显示行业对比错误
+        function showIndustryComparisonError(message) {
+            document.getElementById('industryComparisonLoading').classList.add('hidden');
+            document.getElementById('industryComparisonContent').innerHTML = \`
+                <div class="text-center py-8 text-red-400">
+                    <i class="fas fa-exclamation-triangle text-3xl mb-3"></i>
+                    <p>\${message}</p>
+                    <button onclick="loadIndustryComparison(currentIndustryComparisonCode)" class="mt-4 btn-outline px-4 py-2 rounded-lg text-sm">
+                        <i class="fas fa-sync-alt mr-1"></i>重试
+                    </button>
+                </div>
+            \`;
+            document.getElementById('industryComparisonContent').classList.remove('hidden');
+        }
+        
         // 标准化 AI 返回的趋势解读数据
         function normalizeInterpretationData(data) {
             const normalized = {};
@@ -3736,6 +4217,8 @@ app.get('/analysis', (c) => {
             const companyCode = report.companyCode;
             if (companyCode) {
                 loadChartData(companyCode);
+                // ========== 加载行业对比数据 ==========
+                loadIndustryComparison(companyCode);
             }
             
             // 提取摘要和详细分析

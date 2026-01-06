@@ -3,7 +3,7 @@
 ## 项目概览
 - **名称**: Genspark Financial Analysis System
 - **目标**: 基于多Agent协同架构的智能财报分析平台
-- **特点**: 10大Agent并行/串行混合编排，深度解读企业财务健康状况
+- **特点**: 12大Agent并行/串行混合编排，深度解读企业财务健康状况及行业竞争地位
 
 ## 当前测试环境
 
@@ -33,7 +33,7 @@ curl https://3000-impnztmdl9pncm6s5qgi2-0e616f0a.sandbox.novita.ai/api/db/status
 
 ## 系统架构
 
-### Multi-Agent 协同架构
+### Multi-Agent 协同架构 (12个Agent)
 ```
 Financial Analysis Orchestrator
 │ 
@@ -42,14 +42,21 @@ Financial Analysis Orchestrator
 │   ├── Balance Sheet Agent (资产负债表分析)
 │   └── Cash Flow Agent (现金流量表分析)
 │ 
+├── Phase 1.5: 趋势解读
+│   └── Trend Interpretation Agent (趋势解读)
+│ 
 ├── Phase 2: 依赖执行
 │   ├── Earnings Quality Agent (三表联动分析)
 │   ├── Risk & Leverage Agent (风险评估)
-│   └── Business Insight Agent (业务映射)
+│   └── Business Insight Agent (业务洞察)
 │ 
-├── Phase 3: 可选执行
+├── Phase 3: 可选执行 + 估值
 │   ├── Business Model Agent (商业模式分析)
-│   └── Forecast Agent (业绩预测)
+│   ├── Forecast Agent (业绩预测)
+│   └── Valuation Agent (估值评估)
+│ 
+├── Phase 4: 行业对比 (独立模块)
+│   └── Industry Comparison Agent (行业对比分析)
 │ 
 └── Final Phase: 汇总
     └── Final Investment Conclusion Agent (投资结论)
@@ -118,9 +125,20 @@ Financial Analysis Orchestrator
 - [x] **长图文格式** - 支持微信公众号长图文输出
 - [x] **数据库记录IP角色** - 漫画报告关联使用的角色信息
 
+### 行业对比分析 (新增)
+- [x] 同行业公司列表API (`/api/stock/by-industry/:industry`)
+- [x] 同行业对标公司TOP5 (`/api/stock/industry-peers/:code`)
+- [x] 同行业财务数据批量同步 (`/api/stock/sync-industry-peers/:code`)
+- [x] 行业对比数据API（指标排名、行业均值、评价）
+- [x] AI深度行业对比分析 (`/api/analyze/industry-comparison/:code`)
+- [x] 行业对比Agent提示词 (`INDUSTRY_COMPARISON`)
+- [x] 前端行业对比面板（表格对比、雷达图、对标公司列表）
+- [x] ECharts雷达图可视化
+
 ### 前端页面
 - [x] 首页（黑金风格，股票搜索，热门企业）
-- [x] 分析页面（10大Agent进度显示，分析结果展示）
+- [x] 分析页面（12大Agent进度显示，分析结果展示）
+- [x] 行业对比面板（新增，在估值评估之后）
 - [x] 登录/注册弹窗
 - [x] 用户状态管理
 - [x] 我的报告页面
@@ -138,6 +156,11 @@ Financial Analysis Orchestrator
 | `/api/stock/daily/:code` | GET | 日线数据 |
 | `/api/stock/financial/:code/:type` | GET | 财务数据 |
 | `/api/stock/hot` | GET | 热门股票推荐 |
+| `/api/stock/industries` | GET | 获取所有行业列表 |
+| `/api/stock/by-industry/:industry` | GET | 按行业获取股票 |
+| `/api/stock/industry-peers/:code` | GET | 获取同行业对标公司(TOP5) |
+| `/api/stock/sync-industry-peers/:code` | POST | 同步同行业公司财务数据 |
+| `/api/stock/industry-comparison/:code` | GET | 获取行业对比分析数据 |
 
 ### 分析相关
 | 接口 | 方法 | 描述 |
@@ -146,6 +169,8 @@ Financial Analysis Orchestrator
 | `/api/analyze/status/:id` | GET | 查询状态 |
 | `/api/analyze/result/:id` | GET | 获取结果 |
 | `/api/analyze/stream/:id` | GET | 流式进度(SSE) |
+| `/api/analyze/industry-comparison/:code` | GET | AI深度行业对比分析 |
+| `/api/analyze/trend-interpretation/:code` | GET | 趋势解读分析 |
 
 ### 认证相关
 | 接口 | 方法 | 描述 |
