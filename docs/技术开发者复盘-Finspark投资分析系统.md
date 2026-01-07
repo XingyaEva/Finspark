@@ -1,7 +1,7 @@
 # Finspark 投资分析系统 - 技术复盘报告
 
-> **文档版本**: v1.0  
-> **复盘日期**: 2024年1月  
+> **文档版本**: v1.1  
+> **复盘日期**: 2026年1月  
 > **技术栈**: Hono + Cloudflare Workers + D1 + TypeScript
 
 ---
@@ -184,7 +184,7 @@ analysis:report:{ts_code}:{hash}        # 分析报告
 trend_interpretation:{ts_code}:{period} # 趋势解读
 ```
 
-### 2.3 Text-to-SQL 实现
+### 2.3 Text-to-SQL 实现（智能问数助手）
 
 ```typescript
 // 数据库Schema定义（用于AI生成SQL）
@@ -209,28 +209,42 @@ const DB_SCHEMA = `
 `;
 
 // Text-to-SQL流程
-async function queryByNaturalLanguage(question: string) {
-  // 1. AI生成SQL
-  const sqlResult = await generateSQL(question, DB_SCHEMA);
-  
-  if (!sqlResult.canQuery) {
-    return { success: false, reason: sqlResult.reason };
-  }
+async function queryByNaturalLanguage(question: string, ctx: QueryCtx) {
+  // 1) 生成SQL（携带上下文: 股票、期间、行业基准）
+  const sqlResult = await generateSQL(question, DB_SCHEMA, ctx);
+  if (!sqlResult.canQuery) return { success: false, reason: sqlResult.reason };
 
-  // 2. SQL安全校验
-  if (!isSelectOnly(sqlResult.sql)) {
-    return { success: false, reason: '只支持查询操作' };
-  }
+  // 2) 安全网（只读+白名单+LIMIT）
+  if (!isSelectOnly(sqlResult.sql)) return { success: false, reason: '只支持查询操作' };
+  const secured = secureSQL(sqlResult.sql, { defaultLimit: 200, tables: ALLOWED_TABLES, columns: ALLOWED_COLUMNS });
 
-  // 3. 执行SQL
-  const queryResult = await db.prepare(sqlResult.sql).all();
+  // 3) 执行（参数化绑定+超时）
+  const queryResult = await db.prepare(secured.sql).bind(...secured.params).all();
 
-  // 4. AI解读结果
-  const interpretation = await interpretResults(question, queryResult);
+  // 4) 解读（必须引用关键数字并标注来源）
+  const interpretation = await interpretResults(question, queryResult, { dataSource: secured.dataSource });
 
-  return { success: true, data: queryResult, interpretation };
+  // 5) 返回结构化结果
+  return { success: true, sql: secured.sql, dataSource: secured.dataSource, columns: queryResult.columns, rows: queryResult.results, interpretation };
 }
 ```
+
+API 契约（与后端保持一致）：
+- POST /api/assistant/query
+  - 入参：{ question, stockCode?, period?, sessionId? }
+  - 出参：{ columns, rows, rowCount, sql, dataSource: { tables, period, limit }, interpretation }
+- POST /api/assistant/chat（侧边聊天，不落地SQL）
+
+安全与合规边界：
+- 仅允许 SELECT；强制 LIMIT；禁用 DROP/UPDATE/DELETE/INSERT/ALTER；
+- 表/列白名单，参数化绑定，时间/数字范围校验；
+- 并发/行数限流（IP+用户），超时与重试；
+- 免责声明：“仅供参考，不构成投资建议”。
+
+前端入口与交互：
+- 右下角悬浮“问数”按钮 → 侧栏对话；
+- 模块内“问这个指标”快捷入口，自动带入上下文；
+- /assistant 全屏页，支持结果 CSV 导出与 SQL 复制。
 
 ### 2.4 财务数据持久化同步
 
@@ -722,7 +736,19 @@ const debouncedSearch = debounce(async (keyword: string) => {
 
 ---
 
-## 六、待优化事项
+## 六、自查与待优化清单
+
+### 6.0 覆盖性自查（与PRD/代码对齐）
+- [✓] Text-to-SQL API 与前端入口一致（/api/assistant/query、悬浮球/卡片入口/全屏页）
+- [✓] 只读安全网（SELECT+LIMIT+白名单+参数化）
+- [✓] 结果“表格+AI解读”结构统一并含数据来源
+- [ ] 可视化自动生成（折线/柱状）在问数侧栏中落地
+- [ ] 多公司 JOIN 模板与跨公司对比（需要SQL模板库）
+- [ ] RAG 接入财报原文/公告（PDF/公告向量化）
+- [ ] 数据权限/租户隔离（后续版引入）
+- [ ] 审计日志与问题收藏/分享
+
+
 
 ### 6.1 短期优化 (1-2周)
 

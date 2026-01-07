@@ -103,6 +103,8 @@ ASCII 结构（精简）：
   - GET  /api/reports/my | GET /api/reports/recent | GET/DELETE /api/reports/:id
   - GET  /api/reports/:id/pdf?comic=true
   - POST /api/reports/:id/comic | GET /api/reports/:id/comic | POST /api/reports/:id/comic-text
+- 助手（Text-to-SQL/聊天）
+  - POST /api/assistant/query  |  POST /api/assistant/chat
 - 认证（节选）
   - POST /api/auth/register | /login | /refresh | /logout | /logout-all
   - GET/PUT /api/auth/me
@@ -200,6 +202,22 @@ CREATE TABLE model_evaluations (
   - 图片按面板分批生成，失败返回占位图与可读错误
   - Base64 写入 KV（7 天），D1 仅保存 kv: 引用
   - /api/reports/:id/comic GET 自动检测图片过期与 IP 角色变更，提示需重新生成
+
+—
+
+## 7.5 智能问数助手（Text-to-SQL）
+- 形态：独立于主编排的“问数模块/Agent”，对接 D1 中的结构化财务数据与本地分析结果摘要；不占用前台 10 个进度卡片。
+- 能力：自然语言→只读 SQL；自动表头与类型推断；结果表格 + AI 解读（引用关键数字与来源），支持 CSV 导出。
+- 上下文：自动携带股票代码/公司名/行业基准/报告期；多轮追问可复用上一轮结果（sessionId）。
+- 安全网：
+  - 仅允许 SELECT；强制 LIMIT（默认200，可通过 allowLarge=true 且鉴权后提升上限）。
+  - 表名/列名白名单；时间/数字参数校验；参数化绑定；禁用分号与子查询黑名单关键词（DROP/UPDATE/DELETE/INSERT/ALTER）。
+  - 超时/行数/并发限流（IP+用户）。
+- 返回结构：
+  - { columns: [name,type], rows: [...], rowCount, sql, dataSource: { tables, period, limit }, interpretation }
+- 评估指标：SQL 生成成功率≥95%，只读校验通过率≥99%，完整答案≤8s（P90）。
+- 前端入口：
+  - 悬浮球“问数”侧边栏（分析页右下角），局部“问这个指标”快捷按钮，全屏 /assistant 页面。
 
 —
 

@@ -9,9 +9,9 @@
 - 当前形态：Cloudflare Pages + Hono 边缘应用，后端API + 前端轻页面，D1/KV 持久化与缓存
 - 分析引擎：多Agent DAG编排（10+），新增“行业对比”为独立API模块（非主编排）
 - 数据源：Tushare Pro（默认走5000积分代理），支持业绩预告/快报/财务指标/主营业务等高级接口
-- 模型策略：主分析 GPT-4.1（VectorEngine），漫画=Gemini（脚本/图片），提供多模型AB评测与路由
-- 特色输出：结构化JSON分析、趋势解读（90天缓存）、估值评估、行业对比、PDF/漫画（8格信息图）
-- 关键API：/api/analyze/*、/api/stock/*、/api/reports/*、/api/analyze/industry-comparison、/api/analyze/trend-interpretation
+- 模型策略：主分析 GPT-4.1（VectorEngine），漫画=Gemini（脚本/图片），提供多模型AB评测与路由；新增“智能问数助手（Text-to-SQL，独立Agent/模块）”
+- 特色输出：结构化JSON分析、趋势解读（90天缓存）、估值评估、行业对比、PDF/漫画（8格信息图）、问数结果“表格+AI解读”（支持CSV导出）
+- 关键API：/api/analyze/*、/api/stock/*、/api/reports/*、/api/analyze/industry-comparison、/api/analyze/trend-interpretation、/api/assistant/chat、/api/assistant/query
 - 商业化假设：单次完整分析成本约¥0.3~0.5；订阅制¥299~999/年（详见产品文档）
 
 —
@@ -39,6 +39,7 @@
 | 趋势解读 | 已实现 | 独立Agent，KV缓存90天；API: GET /api/analyze/trend-interpretation/:code |
 | 行业对比 | 已实现 | 独立模块+API，7天缓存；详见“新增Industry模块” |
 | 估值评估 | 已实现 | 基于 daily_basic + fina_indicator，常驻执行 |
+| 智能问数助手（Text-to-SQL） | 已实现（Beta） | 自然语言→SQL 查询 D1；表格+AI 解读；支持 CSV 导出；API: /api/assistant/query |
 | PDF/漫画 | 已实现 | PDF导出；漫画8格，KV存图7天，支持文本版 |
 | 强制重分析 | 已实现 | 清缓存+重跑；POST /api/analyze/force-reanalyze |
 
@@ -98,6 +99,8 @@
   - POST /api/analyze/force-reanalyze
   - GET /api/analyze/trend-interpretation/:code
   - GET /api/analyze/industry-comparison/:code
+- 助手（Text-to-SQL/聊天）：
+  - POST /api/assistant/query  |  POST /api/assistant/chat
 - 股票/行业：
   - GET /api/stock/search | GET /api/stock/basic/:code | GET /api/stock/daily/:code
   - GET /api/stock/financial/:code/:type
@@ -115,6 +118,7 @@
 - 趋势解读：8项核心指标（netProfit、revenue、operatingProfit、eps、grossMargin、netMargin、roe、debtRatio）
 - 估值卡片：PE/PB/PS均值对比 + 市场情绪（量比/换手）+ 投资含义
 - 行业对比：行业均值/排名 + AI 解释（支持缓存）
+- 问数结果：SQL 表格 + AI 解读（引用关键数字与数据来源），支持 CSV 导出
 - PDF导出：/api/reports/:id/pdf（可选附带漫画文本）
 - 漫画：8格，面板图Base64存KV 7天（自动预生成）
 
@@ -145,9 +149,9 @@
 
 ## 12. 路线图（Roadmap）
 - 短期：
-  - P0 生产部署核验；P1 错误边界/移动端优化；P1 行业面板可视图表
+  - P0 生产部署核验；P1 错误边界/移动端优化；P1 行业面板可视图表；P1 问数助手可视化（自动折线/柱状）与问题收藏
 - 中期：
-  - 模型成本看板与自动路由调优；更多行业基准模板；多币种与港美股适配
+  - 模型成本看板与自动路由调优；更多行业基准模板；多币种与港美股适配；问数助手RAG接入财报原文与公告
 - 长期：
   - 生态化（API/小程序/插件）、用户自定义模板、投研协作
 
