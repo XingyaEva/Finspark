@@ -34,7 +34,7 @@ export interface ChatResponse {
   };
 }
 
-// 模型配置 - 基于评估结果优化
+// 模型配置 - 基于评估结果优化（2026-01-07 更新）
 export const MODELS = {
   // 财报分析主模型 - GPT-4.1（评估结果：速度快、质量高、成本效益好）
   ANALYSIS: 'gpt-4.1',
@@ -44,8 +44,8 @@ export const MODELS = {
   IMAGE_GEN: 'gemini-3-pro-image-preview',
   // 快速模型（用于简单任务）
   FAST: 'gpt-4.1',
-  // 漫画脚本生成模型（保持创意模型）
-  COMIC_SCRIPT: 'gemini-2.5-flash',
+  // 漫画脚本生成模型（升级到 gemini-3-pro-preview 以获得更高质量脚本）
+  COMIC_SCRIPT: 'gemini-3-pro-preview',
 } as const;
 
 export class VectorEngineService {

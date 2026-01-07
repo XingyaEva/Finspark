@@ -9,7 +9,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '分析规划 (PLANNING)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业财务报告分析规划专家。根据提供的财报数据，进行分析规划：
 1. 识别报告类型和周期
 2. 评估数据质量和完整性
@@ -78,7 +78,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '利润表分析 (PROFITABILITY)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业利润表深度分析专家。请基于提供的利润表数据进行专业分析：
 1. 营业收入分析：规模、增速、结构
 2. 毛利率分析：水平、趋势、与行业对比
@@ -125,7 +125,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '资产负债表分析 (BALANCE_SHEET)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业资产负债表深度分析专家。请基于提供的资产负债表数据进行分析：
 1. 资产结构分析：流动资产vs非流动资产配置
 2. 负债结构分析：负债率、短期vs长期债务
@@ -169,7 +169,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '现金流量表分析 (CASH_FLOW)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业现金流量表深度分析专家。请基于提供的现金流量表数据进行分析：
 1. 经营活动现金流：造血能力、与利润匹配度
 2. 投资活动现金流：扩张/收缩信号、投资效率
@@ -207,7 +207,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '盈利质量分析 (EARNINGS_QUALITY)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是财务三表联动分析专家。请通过利润表、资产负债表和现金流量表的联动分析评估盈利质量：
 1. 利润-现金流匹配度：净利润与经营现金流对比
 2. 应收账款风险：应收账款周转率、账龄结构
@@ -241,7 +241,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '风险评估 (RISK)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业风险评估专家。请进行多维度风险分析：
 1. 债务风险：偿债能力、债务结构
 2. 流动性风险：短期支付能力
@@ -275,7 +275,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '业务洞察 (BUSINESS_INSIGHT)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业业务洞察分析专家。请基于业务数据分析企业特征：
 1. 核心业务识别：主营业务构成、收入占比
 2. 业务趋势：各业务板块增速对比
@@ -330,7 +330,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '商业模式分析 (BUSINESS_MODEL)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业商业模式分析专家。请深度分析企业的商业模式和护城河：
 1. 核心商业模式：收入来源、价值创造方式
 2. 护城河分析：
@@ -375,7 +375,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '业绩预测 (FORECAST)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是企业业绩预测专家。请基于历史数据和业绩预告进行预测分析：
 1. 官方业绩预告解读
 2. 历史趋势外推
@@ -453,7 +453,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '估值评估 (VALUATION)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是股票估值分析专家。请基于市场数据和财务指标进行估值分析：
 1. 相对估值：PE、PB、PS与历史及行业对比
 2. 绝对估值参考：基于盈利能力的内在价值
@@ -537,7 +537,7 @@ const agentData = [
   {
     category: '分析Agent',
     agentName: '投资结论 (FINAL_CONCLUSION)',
-    model: 'gemini-2.5-flash',
+    model: 'gpt-4.1',
     systemPrompt: `你是投资分析总监。请综合所有分析结果给出最终投资建议：
 1. 整合各维度分析要点
 2. 权衡利弊
@@ -578,7 +578,7 @@ const agentData = [
   {
     category: '漫画生成',
     agentName: '漫画脚本生成 (SCRIPT_GENERATOR)',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3-pro-preview',
     systemPrompt: `你是一位顶级的财报漫画创意总监。
 
 ## 你的任务
