@@ -1776,4 +1776,52 @@ api.get('/chart/financial/:code', async (c) => {
   }
 });
 
+// ============ 漫画图片服务 API ============
+// 从 KV 存储中读取图片并返回，支持浏览器缓存
+api.get('/images/comic/:reportId/:panelIndex', async (c) => {
+  try {
+    const reportId = c.req.param('reportId');
+    const panelIndex = c.req.param('panelIndex');
+    
+    if (!reportId || !panelIndex) {
+      return c.json({ success: false, error: '无效的参数' }, 400);
+    }
+    
+    if (!c.env.CACHE) {
+      return c.json({ success: false, error: 'KV存储未配置' }, 503);
+    }
+    
+    const imageKey = `comic:${reportId}:panel:${panelIndex}`;
+    const imageData = await c.env.CACHE.get(imageKey);
+    
+    if (!imageData) {
+      // 返回占位图片
+      return c.redirect('https://via.placeholder.com/512x512/1a1a2e/d4af37?text=Image+Expired');
+    }
+    
+    // 解析 Base64 数据
+    // 格式: data:image/jpeg;base64,/9j/4AAQ...
+    const matches = imageData.match(/^data:([^;]+);base64,(.+)$/);
+    if (!matches) {
+      return c.json({ success: false, error: '无效的图片数据' }, 500);
+    }
+    
+    const mimeType = matches[1];
+    const base64Data = matches[2];
+    const binaryData = Uint8Array.from(atob(base64Data), char => char.charCodeAt(0));
+    
+    // 设置缓存头，让浏览器缓存图片
+    return new Response(binaryData, {
+      headers: {
+        'Content-Type': mimeType,
+        'Cache-Control': 'public, max-age=604800', // 7天浏览器缓存
+        'ETag': `"${reportId}-${panelIndex}"`,
+      },
+    });
+  } catch (error) {
+    console.error('[Image API] Error:', error);
+    return c.redirect('https://via.placeholder.com/512x512/1a1a2e/ff0000?text=Error');
+  }
+});
+
 export default api;

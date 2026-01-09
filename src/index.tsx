@@ -1685,8 +1685,11 @@ app.get('/analysis', (c) => {
             <div class="loading-spinner mx-auto mb-4"></div>
             <h3 class="text-lg font-semibold gold-text mb-2">漫画解读版生成中</h3>
             <p id="comicModalCharacter" class="text-yellow-400 text-sm mb-2"></p>
-            <p class="text-gray-400 text-sm">正在将财报分析转化为8页专业漫画...</p>
+            <p id="comicModalStatus" class="text-gray-400 text-sm">正在将财报分析转化为8页专业漫画...</p>
             <p class="text-gray-500 text-xs mt-2">首次生成需要 2-3 分钟，后续用户可秒级查看</p>
+            <button id="stopComicGeneration" onclick="stopComicGeneration()" class="mt-4 px-4 py-2 rounded-lg text-sm bg-red-600/80 hover:bg-red-500 text-white transition-all">
+                <i class="fas fa-stop mr-2"></i>停止生成
+            </button>
         </div>
     </div>
 
@@ -5980,6 +5983,20 @@ app.get('/analysis', (c) => {
         // 是否强制重新生成的标志
         let forceRegenerateFlag = false;
         
+        // 漫画生成的 AbortController（用于停止生成）
+        let comicAbortController = null;
+        
+        // 停止漫画生成
+        function stopComicGeneration() {
+            if (comicAbortController) {
+                comicAbortController.abort();
+                comicAbortController = null;
+                console.log('[Comic] Generation stopped by user');
+            }
+            document.getElementById('comicModal').classList.remove('active');
+            alert('漫画生成已停止');
+        }
+        
         // 开始生成漫画（从配置弹窗触发）
         async function startGenerateComic() {
             // 获取输出格式
@@ -6088,9 +6105,13 @@ app.get('/analysis', (c) => {
                     ...getAuthHeaders()
                 };
                 
+                // 创建 AbortController 用于停止生成
+                comicAbortController = new AbortController();
+                
                 const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
                     method: 'POST',
                     headers,
+                    signal: comicAbortController.signal,
                     body: JSON.stringify({
                         style: selectedCharacterSet === 'nezha-movie' ? 'nezha' : 'business',
                         characterSetId: selectedCharacterSet,
@@ -6121,8 +6142,13 @@ app.get('/analysis', (c) => {
                     generateComicText();
                 }
             } catch (error) {
-                console.error('[Comic] Generate error:', error);
+                comicAbortController = null;
                 document.getElementById('comicModal').classList.remove('active');
+                if (error.name === 'AbortError') {
+                    console.log('[Comic] Generation aborted by user');
+                    return; // 用户主动停止，不显示错误
+                }
+                console.error('[Comic] Generate error:', error);
                 generateComicText();
             }
         }
@@ -6157,9 +6183,13 @@ app.get('/analysis', (c) => {
                     ...getAuthHeaders()
                 };
                 
+                // 创建 AbortController 用于停止生成
+                comicAbortController = new AbortController();
+                
                 const response = await fetch(\`/api/reports/\${currentReportId}/comic\`, {
                     method: 'POST',
                     headers,
+                    signal: comicAbortController.signal,
                     body: JSON.stringify({
                         style: selectedCharacterSet === 'nezha-movie' ? 'nezha' : 'business',
                         characterSetId: selectedCharacterSet,
@@ -6168,10 +6198,11 @@ app.get('/analysis', (c) => {
                         outputFormat: selectedOutputFormat,
                         forceRegenerate: true, // 强制重新生成
                         useNanoBanana: window.useNanoBananaMode || false,
-                        usePromptBuilder: window.usePromptBuilderMode || false
+                        usePromptBuilderMode: window.usePromptBuilderMode || false
                     })
                 });
                 
+                comicAbortController = null; // 清除 controller
                 const data = await response.json();
                 modal.classList.remove('active');
                 
@@ -6191,8 +6222,13 @@ app.get('/analysis', (c) => {
                     alert('漫画生成失败: ' + (data.error || '未知错误'));
                 }
             } catch (error) {
-                console.error('[Comic] Force regenerate error:', error);
+                comicAbortController = null;
                 modal.classList.remove('active');
+                if (error.name === 'AbortError') {
+                    console.log('[Comic] Generation aborted by user');
+                    return; // 用户主动停止，不显示错误
+                }
+                console.error('[Comic] Force regenerate error:', error);
                 alert('漫画生成失败，请稍后重试');
             }
         }
@@ -8128,3 +8164,4 @@ app.get('/model-test', (c) => {
 });
 
 export default app;
+// Force rebuild at Fri Jan  9 05:46:50 UTC 2026

@@ -424,23 +424,17 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
     // 更新报告的漫画状态
     await reportsService.updateComicStatus(reportId, 'completed', comicId);
     
-    // 从KV恢复原始图片数据供前端使用
-    const panelsWithImages = await Promise.all(
-      processedPanels.map(async (panel) => {
-        if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
-          const imageKey = panel.imageUrl.replace('kv:', '');
-          try {
-            const imageData = await c.env.CACHE.get(imageKey);
-            if (imageData) {
-              return { ...panel, imageUrl: imageData };
-            }
-          } catch (e) {
-            console.error(`[Comic] Failed to restore image from KV:`, e);
-          }
-        }
-        return panel;
-      })
-    );
+    // 返回图片 URL 而非 Base64 数据（优化传输大小）
+    const panelsWithImages = processedPanels.map((panel, index) => {
+      if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
+        // 图片已存储到 KV，返回 URL
+        return { 
+          ...panel, 
+          imageUrl: `/api/images/comic/${reportId}/${index}`,
+        };
+      }
+      return panel;
+    });
     
     // 统计失败面板信息
     const failedPanels = panelsWithImages.filter(p => 
@@ -572,16 +566,24 @@ reports.get('/:id/comic', async (c) => {
       }
     }
     
-    // 从KV恢复图片数据，并检测是否有过期图片
+    // 检查图片是否过期，并生成图片 URL（不再返回 Base64）
     let hasExpiredImages = false;
+    console.log(`[Comic GET] Processing ${panels.length} panels for report ${reportId}`);
     const panelsWithImages = await Promise.all(
-      panels.map(async (panel: { imageUrl?: string; [key: string]: unknown }) => {
+      panels.map(async (panel: { imageUrl?: string; [key: string]: unknown }, index: number) => {
+        console.log(`[Comic GET] Panel ${index} imageUrl prefix: ${panel.imageUrl?.substring(0, 30)}`);
         if (panel.imageUrl && panel.imageUrl.startsWith('kv:')) {
           const imageKey = panel.imageUrl.replace('kv:', '');
           try {
-            const imageData = await c.env.CACHE.get(imageKey);
+            // 只检查图片是否存在（使用 list 检查，避免读取完整数据）
+            const imageData = await c.env.CACHE.get(imageKey, { type: 'text' });
             if (imageData) {
-              return { ...panel, imageUrl: imageData };
+              // 返回图片 URL 而非 Base64 数据
+              console.log(`[Comic GET] Panel ${index} returning URL: /api/images/comic/${reportId}/${index}`);
+              return { 
+                ...panel, 
+                imageUrl: `/api/images/comic/${reportId}/${index}`,
+              };
             }
             // KV中图片已过期
             console.log(`[Comic] Image expired in KV: ${imageKey}`);
@@ -592,8 +594,23 @@ reports.get('/:id/comic', async (c) => {
               imageExpired: true,
             };
           } catch (e) {
-            console.error(`[Comic] Failed to restore image from KV:`, e);
+            console.error(`[Comic] Failed to check image in KV:`, e);
             hasExpiredImages = true;
+          }
+        } else if (panel.imageUrl && panel.imageUrl.startsWith('data:image/')) {
+          // 如果是直接存储的 Base64 数据（旧数据兼容），也返回 URL
+          // 先存储到 KV
+          const imageKey = `comic:${reportId}:panel:${index}`;
+          try {
+            await c.env.CACHE.put(imageKey, panel.imageUrl, { expirationTtl: 604800 });
+            return { 
+              ...panel, 
+              imageUrl: `/api/images/comic/${reportId}/${index}`,
+            };
+          } catch (e) {
+            console.error(`[Comic] Failed to migrate Base64 to KV:`, e);
+            // 如果存储失败，仍然返回原始 Base64（降级处理）
+            return panel;
           }
         }
         return panel;
