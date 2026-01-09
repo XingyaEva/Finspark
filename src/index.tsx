@@ -1545,6 +1545,46 @@ app.get('/analysis', (c) => {
                 </div>
             </div>
             
+            <!-- 内容风格选择（新增）-->
+            <div class="mb-6">
+                <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-paint-brush mr-2"></i>内容风格</h4>
+                <div id="contentStyleList" class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                    <!-- 规范4步分析 -->
+                    <div class="content-style-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-blue-400 text-center transition-all" data-style="structured">
+                        <div class="text-2xl mb-1">📊</div>
+                        <div class="text-xs text-blue-300 font-semibold">规范4步分析</div>
+                        <div class="text-xs text-gray-500 mt-1">每格4小格</div>
+                    </div>
+                    <!-- 自由创意（默认）-->
+                    <div class="content-style-option selected cursor-pointer p-3 rounded-lg border-2 border-yellow-500 bg-yellow-900/20 text-center transition-all" data-style="creative">
+                        <div class="text-2xl mb-1">🎨</div>
+                        <div class="text-xs text-yellow-300 font-semibold">自由创意</div>
+                        <div class="text-xs text-gray-500 mt-1">布局灵活</div>
+                    </div>
+                    <!-- 学术论文风格 -->
+                    <div class="content-style-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-purple-400 text-center transition-all" data-style="academic">
+                        <div class="text-2xl mb-1">📚</div>
+                        <div class="text-xs text-purple-300 font-semibold">学术论文</div>
+                        <div class="text-xs text-gray-500 mt-1">严谨专业</div>
+                    </div>
+                    <!-- 叙事故事风格 -->
+                    <div class="content-style-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-green-400 text-center transition-all" data-style="story">
+                        <div class="text-2xl mb-1">📖</div>
+                        <div class="text-xs text-green-300 font-semibold">叙事故事</div>
+                        <div class="text-xs text-gray-500 mt-1">情节化展示</div>
+                    </div>
+                    <!-- 数据仪表盘 -->
+                    <div class="content-style-option cursor-pointer p-3 rounded-lg border border-gray-600 hover:border-cyan-400 text-center transition-all" data-style="dashboard">
+                        <div class="text-2xl mb-1">📈</div>
+                        <div class="text-xs text-cyan-300 font-semibold">数据仪表盘</div>
+                        <div class="text-xs text-gray-500 mt-1">数据密集</div>
+                    </div>
+                </div>
+                <p id="contentStyleDesc" class="text-xs text-gray-500 mt-2 ml-1">
+                    <span class="text-yellow-400">🎨 自由创意</span>：布局灵活多变，模型自由发挥，让每格都独特有趣
+                </p>
+            </div>
+            
             <!-- 展示布局选择 -->
             <div class="mb-6">
                 <h4 class="text-sm text-gray-400 mb-3"><i class="fas fa-th mr-2"></i>展示布局</h4>
@@ -1669,6 +1709,23 @@ app.get('/analysis', (c) => {
         let selectedCharacterId = 'nezha';
         let selectedOutputFormat = 'grid';
         let selectedDisplayLayout = 'double-column'; // 默认双列布局 'single-column' or 'double-column'
+        let selectedContentStyle = 'creative'; // 默认自由创意风格
+        
+        // 内容风格名称和描述映射
+        const contentStyleNames = {
+            'structured': '规范4步分析',
+            'creative': '自由创意',
+            'academic': '学术论文',
+            'story': '叙事故事',
+            'dashboard': '数据仪表盘'
+        };
+        const contentStyleDescriptions = {
+            'structured': '📊 规范4步分析：每格包含4个标准化子格，结构规整，适合严格的财务分析展示',
+            'creative': '🎨 自由创意：布局灵活多变，模型自由发挥，让每格都独特有趣',
+            'academic': '📚 学术论文：严谨专业的学术风格，强调数据准确性与分析逻辑',
+            'story': '📖 叙事故事：以故事情节展开，让财报分析更加生动有趣',
+            'dashboard': '📈 数据仪表盘：数据密集型展示，多图表多指标并行呈现'
+        };
         
         // 角色名称映射
         const characterNames = {
@@ -5879,6 +5936,41 @@ app.get('/analysis', (c) => {
                     console.log('[Comic Config] Layout:', selectedDisplayLayout);
                 });
             });
+            
+            // 绑定内容风格选择事件
+            document.querySelectorAll('.content-style-option').forEach(option => {
+                option.addEventListener('click', () => {
+                    // 移除其他选中状态
+                    document.querySelectorAll('.content-style-option').forEach(opt => {
+                        opt.classList.remove('selected', 'border-2', 'border-yellow-500', 'border-blue-500', 'border-purple-500', 'border-green-500', 'border-cyan-500', 'bg-yellow-900/20', 'bg-blue-900/20', 'bg-purple-900/20', 'bg-green-900/20', 'bg-cyan-900/20');
+                        opt.classList.add('border', 'border-gray-600');
+                    });
+                    
+                    // 根据风格添加对应颜色
+                    const style = option.dataset.style;
+                    const colorMap = {
+                        'structured': { border: 'border-blue-500', bg: 'bg-blue-900/20' },
+                        'creative': { border: 'border-yellow-500', bg: 'bg-yellow-900/20' },
+                        'academic': { border: 'border-purple-500', bg: 'bg-purple-900/20' },
+                        'story': { border: 'border-green-500', bg: 'bg-green-900/20' },
+                        'dashboard': { border: 'border-cyan-500', bg: 'bg-cyan-900/20' }
+                    };
+                    const colors = colorMap[style] || colorMap['creative'];
+                    
+                    option.classList.add('selected', 'border-2', colors.border, colors.bg);
+                    option.classList.remove('border', 'border-gray-600');
+                    
+                    selectedContentStyle = style;
+                    
+                    // 更新描述文本
+                    const descEl = document.getElementById('contentStyleDesc');
+                    if (descEl && contentStyleDescriptions[style]) {
+                        descEl.innerHTML = contentStyleDescriptions[style];
+                    }
+                    
+                    console.log('[Comic Config] Content Style:', selectedContentStyle);
+                });
+            });
         }
         
         function hideComicConfigModal() {
@@ -5908,6 +6000,7 @@ app.get('/analysis', (c) => {
                 nanoBanana: window.useNanoBananaMode,
                 promptBuilder: window.usePromptBuilderMode,
                 character: selectedCharacterId,
+                contentStyle: selectedContentStyle,
                 forceRegenerate: forceRegenerateFlag
             });
             
@@ -5987,7 +6080,7 @@ app.get('/analysis', (c) => {
                 
                 // 2. 需要实时生成（无缓存、IP变化、或图片过期）
                 const needForceRegenerate = checkData.needRegenerate || false;
-                console.log('[Comic] Generating...', { needForceRegenerate, characterSet: selectedCharacterSet, character: selectedCharacterId, format: selectedOutputFormat });
+                console.log('[Comic] Generating...', { needForceRegenerate, characterSet: selectedCharacterSet, character: selectedCharacterId, contentStyle: selectedContentStyle, format: selectedOutputFormat });
                 modal.querySelector('p:last-child').textContent = \`\${charName}正在为您绘制8页漫画解读版，预计需要 2-3 分钟...\`;
                 
                 const headers = {
@@ -6002,6 +6095,7 @@ app.get('/analysis', (c) => {
                         style: selectedCharacterSet === 'nezha-movie' ? 'nezha' : 'business',
                         characterSetId: selectedCharacterSet,
                         mainCharacterId: selectedCharacterId,
+                        contentStyle: selectedContentStyle, // 内容风格（structured/creative/academic/story/dashboard）
                         outputFormat: selectedOutputFormat,
                         forceRegenerate: needForceRegenerate, // IP变化或图片过期时强制重新生成
                         useNanoBanana: window.useNanoBananaMode || false, // 高质量Nano Banana模式
@@ -6070,6 +6164,7 @@ app.get('/analysis', (c) => {
                         style: selectedCharacterSet === 'nezha-movie' ? 'nezha' : 'business',
                         characterSetId: selectedCharacterSet,
                         mainCharacterId: selectedCharacterId,
+                        contentStyle: selectedContentStyle, // 内容风格
                         outputFormat: selectedOutputFormat,
                         forceRegenerate: true, // 强制重新生成
                         useNanoBanana: window.useNanoBananaMode || false,

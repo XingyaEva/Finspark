@@ -223,7 +223,7 @@ reports.get('/:id/pdf', async (c) => {
   }
 });
 
-// ============ 生成漫画（支持IP角色和长图文）============
+// ============ 生成漫画（支持IP角色、长图文和内容风格）============
 reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
   try {
     const reportId = parseInt(c.req.param('id'));
@@ -238,6 +238,8 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
       mainCharacterId?: string;      // 主角ID（默认：nezha）
       // 输出格式
       outputFormat?: 'grid' | 'vertical-scroll';  // 网格/长图滚动
+      // 内容风格（新增）
+      contentStyle?: 'structured' | 'creative' | 'academic' | 'story' | 'dashboard';
       // 强制重新生成
       forceRegenerate?: boolean;
     }>();
@@ -340,12 +342,15 @@ reports.post('/:id/comic', optionalAuthMiddleware(), async (c) => {
     // 输出格式
     config.outputFormat = body.outputFormat || 'grid';
     
+    // 内容风格（默认使用自由创意）
+    config.contentStyle = body.contentStyle || 'creative';
+    
     // 高质量模式选择
-    const useNanoBanana = body.useNanoBanana === true;
+    const useNanoBanana = (body as { useNanoBanana?: boolean }).useNanoBanana === true;
     const usePromptBuilder = body.usePromptBuilder === true;
     
     console.log(`[Comic API] Generating comic for ${report.company_name}`);
-    console.log(`[Comic API] Config: characterSet=${config.characterSetId}, character=${config.mainCharacterId}, format=${config.outputFormat}, nanoBanana=${useNanoBanana}, promptBuilder=${usePromptBuilder}`);
+    console.log(`[Comic API] Config: characterSet=${config.characterSetId}, character=${config.mainCharacterId}, format=${config.outputFormat}, contentStyle=${config.contentStyle}, nanoBanana=${useNanoBanana}, promptBuilder=${usePromptBuilder}`);
     
     // 根据模式选择生成方法（优先级：PromptBuilder > NanoBanana > 默认）
     let comicResult;

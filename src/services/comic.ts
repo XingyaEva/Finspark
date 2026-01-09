@@ -1,11 +1,26 @@
 // AI 漫画生成服务 - 使用 VectorEngine API (Gemini)
 // 将财报分析结果转化为信息图表风格漫画
-// 支持IP角色系统，每格漫画展示一个大标题+四小格内容
+// 支持IP角色系统，模块化提示词组合实现灵活多变的漫画布局
 // 深度整合多Agent分析数据
 
 import { COMIC_PROMPTS } from '../agents/prompts';
-import type { AnalysisReport, ComicData, ComicPanel, IPCharacter, ComicGenerationOptions, ScrollComicData } from '../types';
+import type { AnalysisReport, ComicData, ComicPanel, IPCharacter, ComicGenerationOptions, ScrollComicData, ComicContentStyle } from '../types';
 import { characterService, NEZHA_CHARACTERS, DEFAULT_CHARACTER_ID } from './characters';
+import {
+  buildModularPanelPrompt,
+  buildComicScriptSystemPrompt,
+  buildStyledComicScriptSystemPrompt,
+  buildStyledUserPrompt,
+  buildStyledImagePrompt,
+  getContentStyleConfig,
+  PANEL_THEMES,
+  LAYOUT_MODULES,
+  MOOD_MODULES,
+  SAFETY_MODULES,
+  BASE_MODULES,
+  CONTENT_STYLES,
+  type ComicContentStyle as ContentStyleType,
+} from './comicPromptModules';
 
 // 图片生成模型
 const IMAGE_MODEL = 'gemini-3-pro-image-preview';
@@ -21,6 +36,7 @@ export interface ComicGenerationConfig {
   mainCharacterId?: string;
   customCharacter?: IPCharacter;
   outputFormat?: 'grid' | 'vertical-scroll';
+  contentStyle?: ComicContentStyle;  // 内容风格
 }
 
 export interface ComicScript {
@@ -210,6 +226,9 @@ export class ComicService {
     return characterService.getDefaultCharacter();
   }
   
+  // 当前内容风格
+  private currentContentStyle: ComicContentStyle = 'creative';
+
   /**
    * 生成财报漫画 - 完整流程
    */
@@ -219,7 +238,11 @@ export class ComicService {
   ): Promise<ComicGenerationResult> {
     try {
       this.currentCharacter = this.getIPCharacter(config);
+      this.currentContentStyle = config.contentStyle || 'creative';
+      
+      const styleConfig = getContentStyleConfig(this.currentContentStyle);
       console.log(`[Comic] Using character: ${this.currentCharacter.name} (${this.currentCharacter.id})`);
+      console.log(`[Comic] Using content style: ${styleConfig.icon} ${styleConfig.name} (${this.currentContentStyle})`);
       
       const panelRange = determinePanelCount(report);
       const targetPanels = config.minPanels || config.maxPanels 
@@ -228,8 +251,8 @@ export class ComicService {
       
       console.log(`[Comic] Generating ${targetPanels} panels for ${report.companyName}`);
       
-      // 生成漫画脚本（深度整合Agent数据）
-      const script = await this.generateEnhancedComicScript(report, targetPanels, this.currentCharacter);
+      // 生成漫画脚本（深度整合Agent数据，使用指定风格）
+      const script = await this.generateEnhancedComicScript(report, targetPanels, this.currentCharacter, this.currentContentStyle);
       if (!script) {
         return { success: false, error: '生成漫画脚本失败' };
       }
@@ -253,8 +276,8 @@ export class ComicService {
           const globalIndex = batchStart + batchIndex;
           console.log(`[Comic] Generating image for panel ${globalIndex + 1}/${script.panels.length}...`);
           
-          // 使用增强的图片提示词（传入panelIndex以使用面板特定模板）
-          const fullPrompt = this.buildEnhancedImagePrompt(panelScript, this.currentCharacter!, globalIndex);
+          // 使用风格化的图片提示词
+          const fullPrompt = this.buildStyledImagePromptForPanel(panelScript, this.currentCharacter!, globalIndex, this.currentContentStyle);
           const imageUrl = await this.generateImageWithGemini(fullPrompt, globalIndex);
           
           return {
@@ -470,16 +493,17 @@ export class ComicService {
   }
 
   /**
-   * 生成增强版漫画脚本 - 每格一个大标题+四小格
+   * 生成增强版漫画脚本 - 模块化提示词组合
+   * 支持多种内容风格：规范4步分析、自由创意、学术、叙事、仪表盘等
    */
   private async generateEnhancedComicScript(
     report: Partial<AnalysisReport>,
     targetPanels: number,
-    character: IPCharacter
+    character: IPCharacter,
+    contentStyle: ComicContentStyle = 'creative'
   ): Promise<ComicScript | null> {
     // 深度提取Agent数据
     const agentData = this.extractDeepAgentData(report);
-    const dialogueStyle = characterService.getDialogueStyle(character);
     
     // 构建详细的分析数据JSON
     const analysisDataJson = JSON.stringify({
@@ -491,186 +515,30 @@ export class ComicService {
       agentAnalysis: agentData,
     }, null, 2);
 
-    const prompt = `你是一位顶级的财经信息图表设计师和漫画创意总监，擅长将复杂的财务数据转化为视觉化的信息图表漫画。
-
-## 核心任务
-参考微信公众号财经科普长图文的风格（如参考图片所示），将财报分析数据转化为8格信息图表漫画。每格漫画包含：
-- 1个醒目的大标题
-- 4个小格子（每个小格子有编号、小标题、核心内容、图标建议）
-- IP角色在旁边进行讲解
-
-## 设计理念
-1. **信息密度高**：每格漫画承载一个完整主题，4个小格子展示该主题的4个关键维度
-2. **视觉层次清晰**：大标题突出，小格子整齐排列，数据用颜色和图标强调
-3. **内容来源明确**：每格漫画对应一个分析Agent的输出，确保内容专业准确
-4. **前后文一致**：8格漫画形成完整的分析逻辑链，从介绍→分析→风险→结论
-
-## 指定IP角色
-- **角色名称**: ${character.name} (${character.displayName})
-- **角色描述**: ${character.description}
-- **性格特点**: ${character.personality}
-- **视觉风格**: ${character.visualStyle}
-- **配色方案**: ${character.colorPalette.join(', ')}
-
-## 完整的Agent分析数据（必须充分使用）
-${analysisDataJson}
-
-## 8格漫画结构要求
-
-### 第1格：公司名片 [来源: 基础信息]
-大标题: "${report.companyName}：我是谁？"
-四小格:
-1. 公司全称和股票代码
-2. 所属行业和主营业务
-3. 报告期间
-4. ${character.name}的开场白
-
-### 第2格：盈利能力 [来源: PROFITABILITY Agent]
-大标题: "赚钱能力如何？"
-四小格: 从 agentAnalysis.profitability 中提取4个最关键的指标和洞察
-
-### 第3格：资产负债 [来源: BALANCE_SHEET Agent]
-大标题: "家底有多厚？"
-四小格: 从 agentAnalysis.balanceSheet 中提取4个最关键的指标和洞察
-
-### 第4格：现金流 [来源: CASH_FLOW Agent]
-大标题: "现金流好不好？"
-四小格: 从 agentAnalysis.cashFlow 中提取4个最关键的指标和洞察
-
-### 第5格：盈利质量 [来源: EARNINGS_QUALITY Agent]
-大标题: "利润含金量？"
-四小格: 从 agentAnalysis.earningsQuality 中提取4个最关键的指标和洞察
-
-### 第6格：风险评估 [来源: RISK Agent]
-大标题: "有哪些风险？"
-四小格: 从 agentAnalysis.risk 中提取4个最关键的风险点
-- 风险等级: ${agentData.risk.overallLevel}
-
-### 第7格：竞争优势 [来源: BUSINESS_INSIGHT + BUSINESS_MODEL Agent]
-大标题: "护城河在哪？"
-四小格: 从 agentAnalysis.businessInsight 和 businessModel 中提取竞争优势和商业模式亮点
-
-### 第8格：投资结论 [来源: FINAL_CONCLUSION Agent]
-大标题: "最终结论"
-四小格:
-1. 综合评分: ${agentData.conclusion.score}/100
-2. 投资建议: ${agentData.conclusion.recommendation}
-3. 核心优势（1条）
-4. 主要风险（1条）+ "AI生成，仅供参考"
-
-## imagePrompt 生成指南（参考Gemini最佳实践）
-
-为每格生成高质量的英文imagePrompt，必须包含：
-
-### 1. 整体构图描述
-\`\`\`
-Create a professional financial infographic poster with a cute cartoon character.
-Layout: [描述整体布局 - 大标题在顶部，4个小格子2x2排列，角色在侧边]
-\`\`\`
-
-### 2. 大标题区域
-\`\`\`
-HEADER SECTION:
-- Large bold Chinese title: "[大标题中文]"
-- Subtitle in smaller font: "[副标题]"
-- Background: gradient from [color1] to [color2]
-\`\`\`
-
-### 3. 四小格内容区域
-\`\`\`
-FOUR INFO CARDS (2x2 grid layout):
-Card 1 (top-left): 
-  - Number badge: "1"
-  - Title: "[小标题1]"
-  - Content: "[内容1]"
-  - Icon: [图标描述]
-  
-Card 2 (top-right):
-  - Number badge: "2"
-  - Title: "[小标题2]"
-  - Content: "[内容2]"
-  - Icon: [图标描述]
-  
-Card 3 (bottom-left):
-  - Number badge: "3"
-  - Title: "[小标题3]"
-  - Content: "[内容3]"
-  - Icon: [图标描述]
-  
-Card 4 (bottom-right):
-  - Number badge: "4"
-  - Title: "[小标题4]"
-  - Content: "[内容4]"
-  - Icon: [图标描述]
-\`\`\`
-
-### 4. 角色区域
-\`\`\`
-CHARACTER SECTION:
-- ${character.visualStyle}
-- Pose: [描述角色姿势和表情]
-- Speech bubble: "[角色台词]"
-- Position: [角色位置]
-\`\`\`
-
-### 5. 风格要求
-\`\`\`
-STYLE REQUIREMENTS:
-- Clean modern infographic design
-- Soft pastel gradient background (purple, pink, blue, mint)
-- Rounded corners on all cards
-- Clear visual hierarchy
-- ALL CHINESE TEXT MUST BE CLEARLY RENDERED
-- Cute cartoon aesthetic matching Chinese animation style
-- Color palette: ${character.colorPalette.join(', ')}
-- 4K high quality digital illustration
-\`\`\`
-
-## 输出格式（严格JSON）
-{
-  "title": "漫画标题",
-  "theme": "主题",
-  "mainCharacter": {
-    "name": "${character.displayName}",
-    "description": "${character.description}",
-    "personality": "${character.personality}"
-  },
-  "panels": [
-    {
-      "panelNumber": 1,
-      "sectionTitle": "大标题（中文）",
-      "agentSource": "来源Agent名称",
-      "subPanels": [
-        {
-          "number": 1,
-          "title": "小标题1",
-          "content": "核心内容（简洁，不超过15字）",
-          "icon": "建议图标（如📊💰📈⚠️等）",
-          "highlight": "高亮数据（如有）"
-        },
-        // ... 共4个小格
-      ],
-      "scene": "场景描述",
-      "action": "角色动作",
-      "dialogue": "角色台词（符合${character.name}性格）",
-      "caption": "说明文字",
-      "visualMetaphor": "视觉隐喻",
-      "imagePrompt": "完整的英文图片生成提示词（按上述指南格式）",
-      "mood": "积极/中性/谨慎"
-    }
-    // ... 共8格
-  ],
-  "financialHighlights": ["财务亮点1", "财务亮点2", "财务亮点3"],
-  "investmentMessage": "核心投资建议（一句话）"
-}
-
-请确保：
-1. 每格的subPanels必须有4个小格子
-2. 内容必须来自对应的Agent分析数据
-3. imagePrompt必须详细、结构化、包含所有文字
-4. 角色台词符合${character.name}的性格特点`;
+    // 使用风格化的提示词系统
+    const styleConfig = getContentStyleConfig(contentStyle);
+    console.log(`[Comic] Using content style: ${styleConfig.icon} ${styleConfig.name}`);
+    
+    const systemPrompt = buildStyledComicScriptSystemPrompt(character, {
+      name: report.companyName || '未知公司',
+      code: report.companyCode || '000000',
+    }, contentStyle);
+    
+    // 构建风格化的用户提示词
+    const userPrompt = buildStyledUserPrompt(
+      character,
+      {
+        name: report.companyName || '未知公司',
+        code: report.companyCode || '000000',
+        reportPeriod: report.reportPeriod,
+      },
+      analysisDataJson,
+      contentStyle
+    );
 
     try {
+      console.log(`[Comic] Generating modular script for ${report.companyName}, using system prompt (${systemPrompt.length} chars) + user prompt (${userPrompt.length} chars)`);
+      
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
@@ -679,8 +547,11 @@ STYLE REQUIREMENTS:
         },
         body: JSON.stringify({
           model: SCRIPT_MODEL,
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.7,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ],
+          temperature: 0.8, // 稍高一点鼓励创意
           max_tokens: 16384,
         }),
       });
@@ -720,98 +591,146 @@ STYLE REQUIREMENTS:
   }
 
   /**
-   * 构建增强版图片提示词 - 参考Gemini最佳实践
-   * 支持面板特定模板配置
+   * 构建增强版图片提示词 - 模块化组合
+   * 根据脚本中的布局选择和数据元素动态生成
    */
   private buildEnhancedImagePrompt(
-    panel: ComicScript['panels'][0],
+    panel: ComicScript['panels'][0] & {
+      layoutChoice?: string;
+      layoutDescription?: string;
+      dataElements?: Array<{
+        type: string;
+        label: string;
+        value: string;
+        position?: string;
+        size?: string;
+        emphasis?: boolean;
+      }>;
+      creativeTwist?: string;
+    },
     character: IPCharacter,
     panelIndex: number = 0
   ): string {
-    const subPanels = panel.subPanels || [];
     const template = getPanelTemplate(panelIndex);
+    const theme = PANEL_THEMES[panelIndex];
     
-    // 构建四小格内容描述
-    const cardsDescription = subPanels.map((sp, idx) => {
-      const positions = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
-      return `Card ${idx + 1} (${positions[idx]}):
-  - Circle number badge with "${sp.number}"
-  - Title text: "${sp.title}"
-  - Content text: "${sp.content}"
+    // 获取脚本中指定的布局，或使用默认
+    const layoutChoice = panel.layoutChoice || 'GRID_2X2';
+    const layoutModule = LAYOUT_MODULES[layoutChoice as keyof typeof LAYOUT_MODULES];
+    const layoutPrompt = layoutModule?.prompt || LAYOUT_MODULES.GRID_2X2.prompt;
+    
+    // 获取情绪模块
+    const moodKey = panel.mood === '积极' ? 'POSITIVE_GROWTH' 
+      : panel.mood === '谨慎' ? 'CAUTIOUS_ANALYTICAL'
+      : panel.mood === '稳健' ? 'STABLE_PROFESSIONAL'
+      : 'NEUTRAL_BALANCED';
+    const moodPrompt = MOOD_MODULES[moodKey as keyof typeof MOOD_MODULES] || MOOD_MODULES.NEUTRAL_BALANCED;
+    
+    // 获取安全约束
+    let safetyPrompt = SAFETY_MODULES.STANDARD;
+    if (panelIndex === 5) { // 风险面板
+      safetyPrompt = SAFETY_MODULES.RISK_PANEL_SAFETY;
+    } else if (panelIndex === 7) { // 结论面板
+      safetyPrompt = SAFETY_MODULES.CONCLUSION_SAFETY;
+    }
+    
+    // 构建数据元素描述
+    let dataElementsDescription = '';
+    if (panel.dataElements && panel.dataElements.length > 0) {
+      dataElementsDescription = `=== DATA ELEMENTS (As specified in script) ===\n` +
+        panel.dataElements.map((el, idx) => {
+          return `Element ${idx + 1}:
+  - Type: ${el.type}
+  - Label: "${el.label}"
+  - Value: "${el.value}"
+  - Position: ${el.position || 'auto'}
+  - Size: ${el.size || 'medium'}
+  ${el.emphasis ? '- EMPHASIZED (make this stand out!)' : ''}`;
+        }).join('\n\n');
+    }
+    
+    // 如果有传统 subPanels，也支持
+    let subPanelsDescription = '';
+    if (panel.subPanels && panel.subPanels.length > 0) {
+      subPanelsDescription = `=== INFO CARDS (if using grid layout) ===\n` +
+        panel.subPanels.map((sp, idx) => {
+          return `Card ${idx + 1}:
+  - Number badge: "${sp.number}"
+  - Title: "${sp.title}"
+  - Content: "${sp.content}"
   - Icon: ${sp.icon || '📊'}
-  ${sp.highlight ? `- Highlighted value: "${sp.highlight}"` : ''}`;
-    }).join('\n\n');
-    
-    // 构建面板特定的安全约束和避免元素
-    let safetySection = '';
-    if (template.safetyConstraints || template.avoidElements) {
-      safetySection = `\n=== PANEL-SPECIFIC SAFETY GUIDELINES ===\n`;
-      if (template.safetyConstraints) {
-        safetySection += `${template.safetyConstraints}\n`;
-      }
-      if (template.avoidElements && template.avoidElements.length > 0) {
-        safetySection += `\nAVOID these elements: ${template.avoidElements.join(', ')}\n`;
-      }
+  ${sp.highlight ? `- Highlight: "${sp.highlight}"` : ''}`;
+        }).join('\n\n');
     }
 
-    return `Create a professional financial infographic poster in cute cartoon style.
+    // 组合最终提示词
+    return `${BASE_MODULES.INFOGRAPHIC_BASE}
 
-=== OVERALL COMPOSITION ===
-- Square poster layout (1:1 aspect ratio, 1024x1024)
-- Large eye-catching header at top
-- 4 information cards arranged in 2x2 grid in center
-- Cute cartoon character on the side providing commentary
-- Soft gradient background with modern aesthetic
-- Background theme: ${template.backgroundTheme}
+=== PANEL ${panelIndex + 1}: ${theme?.name || 'Financial Info'} ===
+Section Title (Chinese): "${panel.sectionTitle}"
+Creative Twist: ${panel.creativeTwist || 'Professional financial infographic'}
 
-=== HEADER SECTION ===
-- Large bold Chinese title: "${panel.sectionTitle}"
-- Font: Bold, modern sans-serif
-- Color scheme: ${template.colorScheme}
-- Decorative elements: ${template.visualElements.slice(0, 2).join(', ')}
+=== LAYOUT ===
+${panel.layoutDescription || layoutPrompt}
 
-=== FOUR INFO CARDS (2x2 GRID) ===
-${cardsDescription}
+${dataElementsDescription}
 
-Card styling:
-- Rounded rectangle shape with soft shadow
-- Icon style: ${template.iconStyle}
-- Emphasis style: ${template.emphasisStyle}
-- Number badge: Circular, colored, positioned top-left of each card
-- Clear typography hierarchy: title bold, content regular
-- Consistent padding and spacing
+${subPanelsDescription}
 
-=== CHARACTER SECTION ===
-Character: ${character.name} from ${character.source}
+=== CHARACTER ===
+Character: ${character.name} (${character.displayName})
 Visual style: ${character.visualStyle}
-Current pose: ${template.characterPose}
-Expression: ${panel.mood === '积极' ? 'happy and enthusiastic' : panel.mood === '谨慎' ? 'thoughtful and careful' : 'neutral and professional'}
-Speech bubble text: "${panel.dialogue || ''}"
-Position: Right side of the poster, partially overlapping the card area
+Action: ${panel.action || panel.characterAction || 'presenting information'}
+Expression: ${panel.mood === '积极' ? 'happy, enthusiastic' : panel.mood === '谨慎' ? 'thoughtful, careful' : 'professional, confident'}
+Speech bubble: "${panel.dialogue || ''}"
+Position: Integrated with layout, not blocking key information
 
-=== STYLE REQUIREMENTS ===
-- Clean, modern infographic design language
-- Soft pastel gradient background (mix of ${character.colorPalette.join(', ')})
-- All corners rounded (border-radius feel)
-- Clear visual hierarchy with size and color contrast
-- Cute chibi cartoon aesthetic for character
-- Professional data visualization elements
+${moodPrompt}
+
+=== VISUAL STYLE ===
+- Color palette: ${character.colorPalette.join(', ')}
+- Background theme: ${template.backgroundTheme}
 - Visual elements: ${template.visualElements.join(', ')}
-- High contrast for readability
-- 4K quality digital illustration
+- Visual metaphor: ${panel.visualMetaphor || 'financial analysis'}
+- Scene: ${panel.scene}
 
-=== CRITICAL TEXT RENDERING ===
-ALL CHINESE TEXT MUST BE:
-- Clearly rendered and fully readable
-- Proper font size (title: large, content: medium)
-- High contrast against background
-- No text cut off or blurred
+${BASE_MODULES.CHINESE_TEXT_PRIORITY}
 
-=== MOOD & ATMOSPHERE ===
-Overall mood: ${panel.mood}
-Layout hints: ${template.layoutHints}
-Visual metaphor: ${panel.visualMetaphor}
-Scene context: ${panel.scene}${safetySection}`;
+${safetyPrompt}
+
+=== QUALITY ===
+- 4K high quality digital illustration
+- Clean, modern infographic design
+- All text clearly readable
+- Professional yet friendly aesthetic`;
+  }
+
+  /**
+   * 构建风格化的图片提示词 - 根据内容风格生成不同的提示词
+   */
+  private buildStyledImagePromptForPanel(
+    panel: {
+      panelNumber: number;
+      sectionTitle: string;
+      subPanels?: Array<{ number: number; title: string; content: string; icon: string; highlight?: string }>;
+      layoutChoice?: string;
+      layoutDescription?: string;
+      dataElements?: Array<{ type: string; label: string; value: string; position?: string; size?: string; emphasis?: boolean }>;
+      dialogue?: string;
+      caption?: string;
+      mood?: string;
+      visualMetaphor?: string;
+      scene?: string;
+      action?: string;
+      characterAction?: string;
+      creativeTwist?: string;
+    },
+    character: IPCharacter,
+    panelIndex: number,
+    contentStyle: ComicContentStyle
+  ): string {
+    // 使用模块化系统的风格化图片提示词
+    return buildStyledImagePrompt(panel, character, panelIndex, contentStyle);
   }
 
   /**

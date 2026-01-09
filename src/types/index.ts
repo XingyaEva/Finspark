@@ -494,6 +494,27 @@ export interface IPCharacterSet {
   defaultCharacterId: string;     // 默认主角ID
 }
 
+// ============ 漫画内容风格系统 ============
+/**
+ * 漫画内容风格类型
+ * - structured: 规范4步分析 - 每格固定4小格，结构统一清晰
+ * - creative: 自由创意 - 布局灵活多变，模型自由发挥
+ * - academic: 学术论文风格 - 严谨专业，数据图表为主
+ * - story: 叙事故事风格 - 连贯叙事，情节化展示
+ * - dashboard: 仪表盘风格 - 数据密集，可视化为主
+ */
+export type ComicContentStyle = 'structured' | 'creative' | 'academic' | 'story' | 'dashboard';
+
+// 内容风格显示信息（用于前端展示）
+export interface ContentStyleInfo {
+  id: ComicContentStyle;
+  name: string;
+  nameEn: string;
+  description: string;
+  icon: string;
+  creativeFreedom: 'low' | 'medium' | 'high';
+}
+
 // 漫画生成配置 - 增强版
 export interface ComicGenerationOptions {
   style?: 'business' | 'modern' | 'classic' | 'nezha' | 'custom';
@@ -502,6 +523,7 @@ export interface ComicGenerationOptions {
   customCharacter?: IPCharacter;  // 自定义角色
   panelCount?: number;            // 面板数量
   outputFormat?: 'grid' | 'vertical-scroll';  // 输出格式：网格/长图滚动
+  contentStyle?: ComicContentStyle;  // 内容风格
 }
 
 // 长图文漫画数据
